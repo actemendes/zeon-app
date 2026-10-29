@@ -15,6 +15,7 @@ import 'package:zeon/core/preferences/general_preferences.dart';
 import 'package:zeon/features/connection/model/connection_status.dart';
 import 'package:zeon/features/connection/notifier/connection_notifier.dart';
 import 'package:zeon/features/profile/notifier/active_profile_notifier.dart';
+import 'package:zeon/features/proxy/model/proxy_failure.dart';
 import 'package:zeon/features/proxy/overview/proxies_overview_notifier.dart';
 import 'package:zeon/features/settings/data/config_option_repository.dart';
 import 'package:zeon/singbox/model/core_status.dart';
@@ -25,7 +26,7 @@ import 'package:zeon/zeoncore/vpn_session_snapshot.dart';
 import 'package:zeon/zeoncore/zeon_core_service.dart';
 import 'package:zeon/zeoncore/zeon_core_service_provider.dart';
 
-import 'runtime_core_snapshot.dart' show resolveRuntimeLeaf, safeId;
+import 'runtime_core_snapshot.dart' show resolveRuntimeLeaf, retryWhileTransient, safeId;
 import 'runtime_p03_r17_validation.dart';
 
 const _sourceSha = String.fromEnvironment('zeon_source_sha');
@@ -278,7 +279,12 @@ class _AndroidRuntimeHarness {
   }
 
   Future<OutboundGroup> _selectorGroup() async {
-    final group = await container.read(proxiesOverviewNotifierProvider.future).timeout(const Duration(seconds: 20));
+    final group = await retryWhileTransient(
+      () => container.read(proxiesOverviewNotifierProvider.future).timeout(const Duration(seconds: 20)),
+      isTransient: (error) => error is ServiceNotRunning,
+      timeout: const Duration(seconds: 30),
+      beforeRetry: () => container.invalidate(proxiesOverviewNotifierProvider),
+    );
     if (group == null) throw StateError('Proxy selector fixture is unavailable');
     return group;
   }

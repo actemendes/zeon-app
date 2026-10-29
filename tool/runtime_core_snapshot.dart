@@ -71,3 +71,25 @@ Future<void> main(List<String> args) async {
     await channel.shutdown();
   }
 }
+
+/// Retries [read] while [isTransient] reports a not-yet-propagated state,
+/// calling [beforeRetry] between attempts. Used by runtime harnesses that read
+/// a provider right after the connection state flips to connected.
+Future<T> retryWhileTransient<T>(
+  Future<T> Function() read, {
+  required bool Function(Object error) isTransient,
+  required Duration timeout,
+  Duration interval = const Duration(milliseconds: 250),
+  void Function()? beforeRetry,
+}) async {
+  final deadline = DateTime.now().add(timeout);
+  while (true) {
+    try {
+      return await read();
+    } catch (error) {
+      if (!isTransient(error) || !DateTime.now().isBefore(deadline)) rethrow;
+    }
+    beforeRetry?.call();
+    await Future<void>.delayed(interval);
+  }
+}
