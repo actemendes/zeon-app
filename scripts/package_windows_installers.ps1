@@ -466,18 +466,18 @@ Type: files; Name: "{userstartup}\ZEON.lnk"
 Source: "${releaseDirForIss}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
 
 [Icons]
-Name: "{autoprograms}\${displayName}"; Filename: "{app}\${exeName}"; AppUserModelID: "${appUserModelId}"; AppUserModelToastActivatorCLSID: "${toastActivatorClsid}"
-Name: "{autodesktop}\${displayName}"; Filename: "{app}\${exeName}"; Tasks: desktopicon; AppUserModelID: "${appUserModelId}"; AppUserModelToastActivatorCLSID: "${toastActivatorClsid}"
+Name: "{autoprograms}\${displayName}"; Filename: "{app}\${exeName}"; WorkingDir: "{app}"; AppUserModelID: "${appUserModelId}"; AppUserModelToastActivatorCLSID: "${toastActivatorClsid}"
+Name: "{autodesktop}\${displayName}"; Filename: "{app}\${exeName}"; WorkingDir: "{app}"; Tasks: desktopicon; AppUserModelID: "${appUserModelId}"; AppUserModelToastActivatorCLSID: "${toastActivatorClsid}"
 Name: "{userstartup}\${displayName}"; Filename: "{app}\${exeName}"; WorkingDir: "{app}"; Tasks: launchAtStartup; AppUserModelID: "${appUserModelId}"; AppUserModelToastActivatorCLSID: "${toastActivatorClsid}"
 
 [Run]
-Filename: "{app}\${exeName}"; Description: "{cm:LaunchProgram,${displayName}}"; Flags: nowait postinstall skipifsilent
+Filename: "{app}\${exeName}"; Description: "{cm:LaunchProgram,${displayName}}"; Flags: nowait postinstall skipifsilent; WorkingDir: "{app}"
 
 [UninstallRun]
 Filename: "{app}\${exeName}"; Parameters: "--recover-system-proxy"; Flags: runhidden waituntilterminated skipifdoesntexist; RunOnceId: "ZEONSystemProxyRecovery"
 "@
 
-    Set-Content -LiteralPath $issPath -Value $iss -NoNewline
+    Set-Content -LiteralPath $issPath -Value $iss -Encoding utf8 -NoNewline
 
     Write-Host ("Running: " + $IsccPath + " " + $issPath)
     & $IsccPath $issPath

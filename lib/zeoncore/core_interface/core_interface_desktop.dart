@@ -46,7 +46,13 @@ class CoreInterfaceDesktop extends CoreInterface with InfraLogger {
       fullPath = "hiddify-core";
     }
     if (Platform.isWindows) {
-      fullPath = p.join(fullPath, "hiddify-core.dll");
+      if (Platform.environment.containsKey('FLUTTER_TEST')) {
+        fullPath = p.join(fullPath, "hiddify-core.dll");
+      } else {
+        final exeDir = File(Platform.resolvedExecutable).parent.path;
+        final candidate = p.join(exeDir, "hiddify-core.dll");
+        fullPath = File(candidate).existsSync() ? candidate : p.join(fullPath, "hiddify-core.dll");
+      }
     } else if (Platform.isMacOS) {
       fullPath = p.join(fullPath, "hiddify-core.dylib");
     } else {

@@ -52,6 +52,18 @@ int wmain() {
   assert(read_proxy == proxy);
   assert(read_proxy.size() == proxy.size());
   assert(read_empty.empty());
+
+  const std::wstring cyrillic_exe =
+      L"C:\\Users\\Пользователь\\AppData\\Local\\Programs\\ZEON\\ZEON.exe";
+  assert(::RegSetValueExW(
+             key, L"ExecutablePath", 0, REG_SZ,
+             reinterpret_cast<const BYTE*>(cyrillic_exe.c_str()),
+             static_cast<DWORD>((cyrillic_exe.size() + 1) * sizeof(wchar_t))) ==
+         ERROR_SUCCESS);
+  std::wstring read_cyrillic_exe;
+  assert(zeon::system_proxy::ReadRegistryString(
+      key, L"ExecutablePath", &read_cyrillic_exe));
+  assert(read_cyrillic_exe == cyrillic_exe);
   ::RegCloseKey(key);
 
   assert(zeon::system_proxy::DeleteRegistryTree(

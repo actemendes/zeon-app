@@ -73,7 +73,34 @@ try {
         $nativeRecovery -notmatch 'record->generation == 0') {
         throw "Native startup recovery does not require a non-zero ownership generation."
     }
-    Write-Host "Windows system-proxy recovery decision and registry tests: PASS"
+
+    $manifest = Get-Content -Raw (Join-Path $repoRoot "windows\runner\runner.exe.manifest")
+    if ($manifest -notmatch '<activeCodePage[^>]*>UTF-8</activeCodePage>') {
+        throw "Windows runner.exe.manifest is missing activeCodePage UTF-8."
+    }
+
+    if ($packager -notmatch 'Name: "\{autoprograms\}\\.*?WorkingDir: "\{app\}"' -or
+        $packager -notmatch 'Name: "\{autodesktop\}\\.*?WorkingDir: "\{app\}"' -or
+        $packager -notmatch 'Filename: "\{app\}\\.*?WorkingDir: "\{app\}"' -or
+        $packager -notmatch 'Set-Content -LiteralPath \$issPath -Value \$iss -Encoding utf8') {
+        throw "Windows packager is missing working directory or UTF-8 ISS encoding for installer."
+    }
+
+    $desktopCore = Get-Content -Raw (Join-Path $repoRoot "lib\zeoncore\core_interface\core_interface_desktop.dart")
+    if ($desktopCore -notmatch 'File\(Platform\.resolvedExecutable\)\.parent\.path') {
+        throw "Desktop core interface must resolve hiddify-core.dll against resolvedExecutable on Windows."
+    }
+
+    $cyrillicTestDir = Join-Path $tempDir "ТестУстановки_Пользователь\ZEON"
+    New-Item -ItemType Directory -Path $cyrillicTestDir -Force | Out-Null
+    $cyrillicTestFile = Join-Path $cyrillicTestDir "test_utf8_cyrillic.txt"
+    Set-Content -LiteralPath $cyrillicTestFile -Value "Тестовая строка кириллицы" -Encoding utf8
+    $readBack = Get-Content -LiteralPath $cyrillicTestFile -Raw -Encoding utf8
+    if ($readBack.Trim() -ne "Тестовая строка кириллицы") {
+        throw "Synthetic Cyrillic filesystem path test failed."
+    }
+
+    Write-Host "Windows system-proxy recovery decision, registry, and Cyrillic path tests: PASS"
 }
 finally {
     Remove-Item -LiteralPath $tempDir -Recurse -Force -ErrorAction SilentlyContinue

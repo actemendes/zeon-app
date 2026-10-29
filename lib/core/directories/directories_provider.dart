@@ -49,6 +49,9 @@ class AppDirectories extends _$AppDirectories with InfraLogger {
     if (!dirs.workingDir.existsSync()) {
       await dirs.workingDir.create(recursive: true);
     }
+    if (!dirs.tempDir.existsSync()) {
+      await dirs.tempDir.create(recursive: true);
+    }
 
     return dirs;
   }
