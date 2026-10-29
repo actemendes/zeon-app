@@ -62,6 +62,13 @@ class _AndroidRuntimeHarness {
   final List<Map<String, Object?>> events = [];
   final List<Map<String, Object?>> traffic = [];
   late final ZeonCoreService core = container.read(zeonCoreServiceProvider);
+  late final List<String> originalAutoExcludedGroups = List<String>.of(
+    container.read(ConfigOptions.autoSelectExcludedGroups),
+  );
+  late final List<String> originalAutoExcludedOutbounds = List<String>.of(
+    container.read(ConfigOptions.autoSelectExcludedOutbounds),
+  );
+  String? originalProxySelection;
 
   ConnectionNotifier get notifier => container.read(connectionNotifierProvider.notifier);
 
@@ -82,11 +89,115 @@ class _AndroidRuntimeHarness {
     _event('harness_ready');
   }
 
-  Future<void> run() async {
-    await _runS06('app-connecting');
-    await _runS06('core-starting');
-    await _runS02();
-    await _runP03R17();
+  Future<void> run([String scenario = 'legacy']) async {
+    if (scenario != 'auto-exclusions') {
+      await _runS06('app-connecting');
+      await _runS06('core-starting');
+      await _runS02();
+      await _runP03R17();
+      return;
+    }
+    try {
+      await _runAutoExclusions();
+    } finally {
+      await _ensureStopped('auto-exclusions-restore');
+      if (originalProxySelection != null) {
+        final group = await _selectorGroup();
+        if (group.items.any((item) => item.tag == originalProxySelection)) {
+          await container
+              .read(proxiesOverviewNotifierProvider.notifier)
+              .changeProxy(group.tag, originalProxySelection!);
+        }
+      }
+      await Future.wait([
+        container.read(ConfigOptions.autoSelectExcludedGroups.notifier).update(originalAutoExcludedGroups),
+        container.read(ConfigOptions.autoSelectExcludedOutbounds.notifier).update(originalAutoExcludedOutbounds),
+      ]);
+      _event('auto_exclusions_preferences_restored');
+    }
+  }
+
+  Future<void> _runAutoExclusions() async {
+    await _connectAndVerify('auto-exclusions-baseline');
+    final group = await _selectorGroup();
+    originalProxySelection ??= group.selected;
+    final auto = group.items.firstWhere(
+      (item) => item.tag == 'balance' || item.type == 'balancer',
+      orElse: () => throw StateError('Automatic proxy selector is unavailable'),
+    );
+    if (group.selected != auto.tag) {
+      await container.read(proxiesOverviewNotifierProvider.notifier).changeProxy(group.tag, auto.tag);
+    }
+    await _verifyNativeSelector(group.tag, auto.tag);
+    await _verifyTraffic('auto-exclusions-baseline', expectedVpn: true);
+    final baselineLeaf = await _waitForConcreteLeaf(group.tag, auto.tag);
+    final country = _autoExclusionCountry(baselineLeaf);
+    if (country == null) throw StateError('Auto exclusion acceptance requires a country-tagged baseline server');
+    final leaves = group.items
+        .where(
+          (item) =>
+              item.isVisible &&
+              !item.isGroup &&
+              !const {'selector', 'urltest', 'direct', 'block', 'dns', 'balancer', 'custom'}.contains(item.type),
+        )
+        .toList(growable: false);
+    final excluded = leaves.where((item) => _autoExclusionCountry(item) == country).toList(growable: false);
+    if (excluded.isEmpty || excluded.length == leaves.length) {
+      throw StateError('Auto exclusion fixture must leave at least one server available');
+    }
+    final excludedTags = excluded.map((item) => item.tag).toSet();
+    final excludedGroup = 'country:$country';
+    _event('auto_exclusions_baseline_verified', {
+      'runtime_outbound_id': await safeId(baselineLeaf.tag),
+      'excluded_group': excludedGroup,
+      'excluded_outbound_ids': await Future.wait(excluded.map((item) => safeId(item.tag))),
+      'available_outbound_count': leaves.length - excluded.length,
+    });
+
+    final generationBefore = core.authoritativeSessionSnapshot?.generation;
+    if (generationBefore == null || generationBefore <= 0) {
+      throw StateError('Auto exclusion baseline generation is unavailable');
+    }
+    await Future.wait([
+      container.read(ConfigOptions.autoSelectExcludedGroups.notifier).update([excludedGroup]),
+      container.read(ConfigOptions.autoSelectExcludedOutbounds.notifier).update(excludedTags.toList()..sort()),
+    ]);
+    await _until(
+      () {
+        final generation = core.authoritativeSessionSnapshot?.generation;
+        return container.read(connectionNotifierProvider).valueOrNull is Connected &&
+            core.currentState is CoreStarted &&
+            generation != null &&
+            generation > generationBefore &&
+            core.authoritativeSessionSnapshot?.provesConnected == true;
+      },
+      'auto exclusion reconnect readiness',
+      _connectTimeout,
+    );
+    await _verifyNativeSelector(group.tag, auto.tag);
+    _event('auto_exclusions_reconnect_verified', {'generation_advanced': true});
+
+    final allowedIds = <String>{};
+    for (var attempt = 1; attempt <= 3; attempt++) {
+      await _verifyTraffic('auto-exclusions-filtered-$attempt', expectedVpn: true);
+      final leaf = await _waitForConcreteLeaf(group.tag, auto.tag);
+      if (excludedTags.contains(leaf.tag)) throw StateError('Automatic selection used an excluded server');
+      allowedIds.add(await safeId(leaf.tag));
+      _event('auto_exclusions_allowed_leaf_verified', {
+        'attempt': attempt,
+        'runtime_outbound_id': await safeId(leaf.tag),
+      });
+    }
+
+    final manual = excluded.first;
+    await container.read(proxiesOverviewNotifierProvider.notifier).changeProxy(group.tag, manual.tag);
+    await _verifyNativeManual(group.tag, manual.tag);
+    await _verifyTraffic('auto-exclusions-manual', expectedVpn: true);
+    _event('auto_exclusions_manual_leaf_verified', {
+      'runtime_outbound_id': await safeId(manual.tag),
+      'allowed_leaf_ids': allowedIds.toList()..sort(),
+    });
+    await _disconnectAndVerify('auto-exclusions');
   }
 
   Future<void> _runP03R17() async {
@@ -379,6 +490,20 @@ class _AndroidRuntimeHarness {
   }
 }
 
+String? _autoExclusionCountry(OutboundInfo item) {
+  for (final value in [item.tag, item.tagDisplay]) {
+    final runes = value.runes.toList(growable: false);
+    for (var index = 0; index + 1 < runes.length; index++) {
+      final first = runes[index];
+      final second = runes[index + 1];
+      if (first >= 0x1F1E6 && first <= 0x1F1FF && second >= 0x1F1E6 && second <= 0x1F1FF) {
+        return String.fromCharCodes([first - 0x1F1E6 + 0x41, second - 0x1F1E6 + 0x41]);
+      }
+    }
+  }
+  return null;
+}
+
 Future<void> _until(FutureOr<bool> Function() predicate, String label, Duration timeout) async {
   final deadline = DateTime.now().add(timeout);
   while (DateTime.now().isBefore(deadline)) {
@@ -405,10 +530,16 @@ Future<void> main() async {
     container = await bootstrapAndroidRuntimeHarness(Environment.prod).timeout(const Duration(minutes: 4));
     final directories = await container.read(appDirectoriesProvider.future);
     resultFile = File('${directories.baseDir.path}${Platform.pathSeparator}android-runtime-result.json');
+    final scenarioFile = File('${directories.baseDir.path}${Platform.pathSeparator}android-runtime-scenario.txt');
+    final scenario = await scenarioFile.exists() ? (await scenarioFile.readAsString()).trim() : 'legacy';
+    if (!const {'legacy', 'auto-exclusions'}.contains(scenario)) {
+      throw StateError('Unsupported Android runtime scenario');
+    }
+    result['scenario'] = scenario;
     final appInfo = await container.read(appInfoProvider.future);
     final harness = _AndroidRuntimeHarness(container);
     await harness.initialize();
-    await harness.run();
+    await harness.run(scenario);
     result.addAll({
       'verdict': 'PASS',
       'version': appInfo.version,

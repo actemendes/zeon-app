@@ -438,4 +438,47 @@ void main() {
     expect(source, contains('zeon.runtime-remote-profile-fixture.v1'));
     expect(source, contains("source.host.toLowerCase() != 'zeon-vps.link'"));
   });
+
+  test('local machine execution requires an explicit option', () {
+    final options = RuntimeOptions.parse([
+      '--scenario',
+      'preflight',
+      '--evidence-dir',
+      r'C:\evidence',
+      '--run-id',
+      'local-001',
+      '--allow-local-machine=true',
+    ], environment: const {});
+    expect(options.allowLocalMachine, isTrue);
+    expect(options.toJson(), containsPair('allow_local_machine', true));
+    expect(
+      () => RuntimeOptions.parse([
+        '--scenario',
+        'preflight',
+        '--evidence-dir',
+        r'C:\evidence',
+        '--run-id',
+        'local-002',
+        '--allow-local-machine=yes',
+      ], environment: const {}),
+      throwsFormatException,
+    );
+  });
+
+  test('Auto exclusions prove reconnect, filtered traffic, and manual access', () async {
+    final source = await File('tool/windows_recovery_runtime.dart').readAsString();
+    final start = source.indexOf('Future<void> _scenarioAutoExclusions()');
+    final end = source.indexOf('Future<void> _scenarioP03R17()', start);
+    final scenario = source.substring(start, end);
+    expect(scenario, contains('generation > generationBefore'));
+    expect(scenario, contains('attempt <= 3'));
+    expect(scenario, contains('excludedTags.contains(leaf.tag)'));
+    expect(scenario, contains('changeProxy(group.tag, manual.tag)'));
+    expect(
+      scenario.indexOf('auto_exclusions_reconnect_verified'),
+      lessThan(scenario.indexOf('auto_exclusions_manual_leaf_verified')),
+    );
+    expect(source, contains('originalAutoExcludedGroups'));
+    expect(source, contains('originalAutoExcludedOutbounds'));
+  });
 }

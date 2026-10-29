@@ -45,6 +45,7 @@ enum RuntimeScenario {
   s06('s06'),
   manualProxy('manual-proxy'),
   autoProxy('auto-proxy'),
+  autoExclusions('auto-exclusions'),
   p03R17('p03-r17'),
   p04('p04');
 
@@ -132,6 +133,7 @@ class RuntimeOptions {
     required this.proxyPort,
     required this.cancelPhase,
     this.manualProxyTag,
+    this.allowLocalMachine = false,
   });
 
   final RuntimeScenario scenario;
@@ -150,6 +152,7 @@ class RuntimeOptions {
   final int proxyPort;
   final String cancelPhase;
   final String? manualProxyTag;
+  final bool allowLocalMachine;
 
   factory RuntimeOptions.parse(List<String> args, {Map<String, String>? environment}) {
     final env = environment ?? Platform.environment;
@@ -171,6 +174,7 @@ class RuntimeOptions {
       'proxy-port',
       'cancel-phase',
       'manual-proxy-tag',
+      'allow-local-machine',
     };
     for (var index = 0; index < args.length; index++) {
       final raw = args[index];
@@ -239,7 +243,10 @@ class RuntimeOptions {
       RuntimeScenario.preflight => 300,
       RuntimeScenario.s02 => 3600,
       RuntimeScenario.s06 => 300,
-      RuntimeScenario.manualProxy || RuntimeScenario.autoProxy || RuntimeScenario.p03R17 => 900,
+      RuntimeScenario.manualProxy ||
+      RuntimeScenario.autoProxy ||
+      RuntimeScenario.autoExclusions ||
+      RuntimeScenario.p03R17 => 900,
       RuntimeScenario.p04 => 600,
       RuntimeScenario.connect => 300,
     };
@@ -271,6 +278,11 @@ class RuntimeOptions {
     if (!const {'app-connecting', 'core-starting'}.contains(cancelPhase)) {
       throw const FormatException('--cancel-phase must be app-connecting or core-starting');
     }
+    final allowLocalMachine = switch (one('allow-local-machine', 'ZEON_RUNTIME_ALLOW_LOCAL_MACHINE') ?? 'false') {
+      'true' => true,
+      'false' => false,
+      _ => throw const FormatException('--allow-local-machine must be true or false'),
+    };
 
     return RuntimeOptions(
       scenario: scenario,
@@ -289,6 +301,7 @@ class RuntimeOptions {
       proxyPort: integer('proxy-port', 'ZEON_RUNTIME_PROXY_PORT', _defaultProxyPort, 1024, 65535),
       cancelPhase: cancelPhase,
       manualProxyTag: one('manual-proxy-tag', 'ZEON_RUNTIME_MANUAL_PROXY_TAG'),
+      allowLocalMachine: allowLocalMachine,
     );
   }
 
@@ -297,6 +310,7 @@ class RuntimeOptions {
     'mode': mode.cliName,
     'ipv6_mode': ipv6Mode.key,
     'run_id': runId,
+    'allow_local_machine': allowLocalMachine,
     'timeouts_seconds': {
       'connect_readiness': connectTimeout.inSeconds,
       'bootstrap': bootstrapTimeout.inSeconds,
@@ -317,6 +331,20 @@ extension on String {
 }
 
 String _safeUri(Uri uri) => '${uri.scheme}://${uri.host}${uri.hasPort ? ':${uri.port}' : ''}${uri.path}';
+
+String? _autoExclusionCountry(OutboundInfo item) {
+  for (final value in [item.tag, item.tagDisplay]) {
+    final runes = value.runes.toList(growable: false);
+    for (var index = 0; index + 1 < runes.length; index++) {
+      final first = runes[index];
+      final second = runes[index + 1];
+      if (first >= 0x1F1E6 && first <= 0x1F1FF && second >= 0x1F1E6 && second <= 0x1F1FF) {
+        return String.fromCharCodes([first - 0x1F1E6 + 0x41, second - 0x1F1E6 + 0x41]);
+      }
+    }
+  }
+  return null;
+}
 
 class HarnessReporter {
   HarnessReporter(this.options, this.directory)
@@ -508,6 +536,8 @@ class RuntimeHarness {
   IPv6Mode? originalIPv6Mode;
   int? originalMixedPort;
   String? originalProxySelection;
+  List<String>? originalAutoExcludedGroups;
+  List<String>? originalAutoExcludedOutbounds;
   ProviderSubscription<AsyncValue<ConnectionStatus>>? appSubscription;
   ProviderSubscription<AsyncValue<OutboundGroup?>>? proxyKeepAlive;
   // Process-bound by design; see prepareForProcessExit.
@@ -555,6 +585,8 @@ class RuntimeHarness {
     originalMode = container!.read(ConfigOptions.serviceMode);
     originalIPv6Mode = container!.read(ConfigOptions.ipv6Mode);
     originalMixedPort = container!.read(ConfigOptions.mixedPort);
+    originalAutoExcludedGroups = List<String>.of(container!.read(ConfigOptions.autoSelectExcludedGroups));
+    originalAutoExcludedOutbounds = List<String>.of(container!.read(ConfigOptions.autoSelectExcludedOutbounds));
     await container!.read(ConfigOptions.mixedPort.notifier).update(options.proxyPort);
     if (Platform.environment['ZEON_RUNTIME_NATIVE_DEBUG'] == '1') {
       await container!.read(ConfigOptions.logLevel.notifier).update(app_log.LogLevel.debug);
@@ -582,6 +614,7 @@ class RuntimeHarness {
           RuntimeScenario.s06 => _scenarioS06(),
           RuntimeScenario.manualProxy => _scenarioManualProxy(),
           RuntimeScenario.autoProxy => _scenarioAutoProxy(),
+          RuntimeScenario.autoExclusions => _scenarioAutoExclusions(),
           RuntimeScenario.p03R17 => _scenarioP03R17(),
           RuntimeScenario.p04 => _scenarioP04(),
         }.timeout(
@@ -747,6 +780,107 @@ class RuntimeHarness {
       'exact_r08_order': true,
     });
     await _disconnectAndVerify('auto-proxy');
+  }
+
+  Future<void> _scenarioAutoExclusions() async {
+    await _connectAndProveReady();
+    final group = await _selectorGroup();
+    originalProxySelection ??= group.selected;
+    final auto = group.items.firstWhere(
+      (item) => item.tag == 'balance' || item.type == 'balancer',
+      orElse: () => throw RuntimeFailure.environment('Automatic proxy selector is unavailable'),
+    );
+    if (group.selected != auto.tag) {
+      await container!.read(proxiesOverviewNotifierProvider.notifier).changeProxy(group.tag, auto.tag);
+    }
+    await _verifyNativeSelectorTag(group.tag, auto.tag);
+    await _verifyTraffic(verifyProductHealth: false);
+    final baselineLeaf = await _waitForConcreteNativeLeaf(group.tag, auto.tag);
+    final country = _autoExclusionCountry(baselineLeaf);
+    if (country == null) {
+      throw RuntimeFailure.environment('Auto exclusion acceptance requires a country-tagged baseline server');
+    }
+    final leaves = group.items
+        .where(
+          (item) =>
+              item.isVisible &&
+              !item.isGroup &&
+              !const {'selector', 'urltest', 'direct', 'block', 'dns', 'balancer', 'custom'}.contains(item.type),
+        )
+        .toList(growable: false);
+    final excluded = leaves.where((item) => _autoExclusionCountry(item) == country).toList(growable: false);
+    if (excluded.isEmpty || excluded.length == leaves.length) {
+      throw RuntimeFailure.environment('Auto exclusion fixture must leave at least one server available');
+    }
+    final excludedTags = excluded.map((item) => item.tag).toSet();
+    final excludedGroup = 'country:$country';
+    await reporter.event('auto_exclusions_baseline_verified', {
+      'runtime_outbound_id': await safeId(baselineLeaf.tag),
+      'excluded_group': excludedGroup,
+      'excluded_outbound_ids': await Future.wait(excluded.map((item) => safeId(item.tag))),
+      'available_outbound_count': leaves.length - excluded.length,
+    });
+
+    final generationBefore = coreService.authoritativeSessionSnapshot?.generation;
+    if (generationBefore == null || generationBefore <= 0) {
+      throw RuntimeFailure.fail('Auto exclusion baseline generation is unavailable');
+    }
+    var observedStopping = false;
+    var observedStarting = false;
+    final restartSubscription = coreService.statusController.stream.listen((state) {
+      observedStopping = observedStopping || state is CoreStopping;
+      observedStarting = observedStarting || state is CoreStarting;
+    });
+    try {
+      await Future.wait([
+        container!.read(ConfigOptions.autoSelectExcludedGroups.notifier).update([excludedGroup]),
+        container!.read(ConfigOptions.autoSelectExcludedOutbounds.notifier).update(excludedTags.toList()..sort()),
+      ]);
+      await _until(
+        () async {
+          final generation = coreService.authoritativeSessionSnapshot?.generation;
+          return container!.read(connectionNotifierProvider).valueOrNull is Connected &&
+              coreService.currentState is CoreStarted &&
+              generation != null &&
+              generation > generationBefore &&
+              await _proxyListening();
+        },
+        'auto exclusion reconnect readiness',
+        options.connectTimeout,
+      );
+    } finally {
+      await restartSubscription.cancel();
+    }
+    await _verifyNativeSelectorTag(group.tag, auto.tag);
+    await reporter.event('auto_exclusions_reconnect_verified', {
+      'generation_advanced': true,
+      'native_stopping_observed': observedStopping,
+      'native_starting_observed': observedStarting,
+    });
+
+    final allowedIds = <String>{};
+    for (var attempt = 1; attempt <= 3; attempt++) {
+      await _verifyTraffic(verifyProductHealth: false);
+      final leaf = await _waitForConcreteNativeLeaf(group.tag, auto.tag);
+      if (excludedTags.contains(leaf.tag)) {
+        throw RuntimeFailure.fail('Automatic selection used an excluded server after reconnect');
+      }
+      allowedIds.add(await safeId(leaf.tag));
+      await reporter.event('auto_exclusions_allowed_leaf_verified', {
+        'attempt': attempt,
+        'runtime_outbound_id': await safeId(leaf.tag),
+      });
+    }
+
+    final manual = excluded.first;
+    await container!.read(proxiesOverviewNotifierProvider.notifier).changeProxy(group.tag, manual.tag);
+    await _verifyNativeSelection(group.tag, manual.tag, requireConcreteLeaf: false);
+    await _verifyTraffic(verifyProductHealth: false);
+    await reporter.event('auto_exclusions_manual_leaf_verified', {
+      'runtime_outbound_id': await safeId(manual.tag),
+      'allowed_leaf_ids': allowedIds.toList()..sort(),
+    });
+    await _disconnectAndVerify('auto-exclusions');
   }
 
   Future<void> _scenarioP03R17() async {
@@ -1297,7 +1431,7 @@ class RuntimeHarness {
           'target': _safeUri(target),
           'route': options.mode.cliName,
           'status': 'PASS',
-          'http_status': status!,
+          'http_status': status,
           'attempts': attempt,
           'elapsed_ms': stopwatch.elapsedMilliseconds,
         });
@@ -1579,6 +1713,11 @@ catch { exit 44 }''';
       throw RuntimeFailure.harness('Runtime build provenance defines are missing');
     }
     final machineName = Platform.environment['COMPUTERNAME']?.toUpperCase() ?? '';
+    if (options.allowLocalMachine) {
+      reporter.machine = machineName;
+      await reporter.event('machine_guard_passed', {'machine': machineName, 'virtualization': 'explicit-local'});
+      return;
+    }
     if (!const {'ZEON-W10-LAB', 'ZEON-RECOVERY', 'ZEON-W11-LAB'}.contains(machineName)) {
       throw RuntimeFailure.environment('Runtime validation requires an allow-listed ZEON lab machine');
     }
@@ -1690,6 +1829,22 @@ catch { exit 44 }''';
             await container!.read(ConfigOptions.mixedPort.notifier).update(originalMixedPort!);
           } catch (error) {
             errors.add('mixed_port_restore:${error.runtimeType}');
+          }
+        }
+        if (originalAutoExcludedGroups != null) {
+          try {
+            await container!.read(ConfigOptions.autoSelectExcludedGroups.notifier).update(originalAutoExcludedGroups!);
+          } catch (error) {
+            errors.add('auto_excluded_groups_restore:${error.runtimeType}');
+          }
+        }
+        if (originalAutoExcludedOutbounds != null) {
+          try {
+            await container!
+                .read(ConfigOptions.autoSelectExcludedOutbounds.notifier)
+                .update(originalAutoExcludedOutbounds!);
+          } catch (error) {
+            errors.add('auto_excluded_outbounds_restore:${error.runtimeType}');
           }
         }
         if (originalProxySelection != null) {
