@@ -1,4 +1,4 @@
-﻿import 'dart:io';
+import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 
@@ -10,5 +10,7 @@ void main() {
     expect(harness, contains('container.listen<AsyncValue<bool>>(configOptionNotifierProvider'));
     expect(harness, contains('notifier.reconnect(await container.read(activeProfileProvider.future))'));
     expect(harness, contains('configReconnect.close()'));
+    expect(harness, contains('final manualGroup = await _selectorGroup();'));
+    expect(harness, contains('Full manual selector dropped an excluded server'));
   });
 }

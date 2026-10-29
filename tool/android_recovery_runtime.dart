@@ -206,8 +206,14 @@ class _AndroidRuntimeHarness {
     }
 
     final manual = excluded.first;
-    await container.read(proxiesOverviewNotifierProvider.notifier).changeProxy(group.tag, manual.tag);
-    await _verifyNativeManual(group.tag, manual.tag);
+    // The overview stream is rebuilt by the reconnect, and changeProxy() is a
+    // no-op until it has a value, so wait for the post-reconnect group first.
+    final manualGroup = await _selectorGroup();
+    if (!manualGroup.items.any((item) => item.tag == manual.tag)) {
+      throw StateError('Full manual selector dropped an excluded server');
+    }
+    await container.read(proxiesOverviewNotifierProvider.notifier).changeProxy(manualGroup.tag, manual.tag);
+    await _verifyNativeManual(manualGroup.tag, manual.tag);
     await _verifyTraffic('auto-exclusions-manual', expectedVpn: true);
     _event('auto_exclusions_manual_leaf_verified', {
       'runtime_outbound_id': await safeId(manual.tag),
