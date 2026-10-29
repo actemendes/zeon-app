@@ -19,6 +19,8 @@ class SingboxConfigOption with _$SingboxConfigOption {
   const factory SingboxConfigOption({
     required String region,
     required BalancerStrategy balancerStrategy,
+    @Default(<String>[]) List<String> autoSelectExcludedGroups,
+    @Default(<String>[]) List<String> autoSelectExcludedOutbounds,
     required bool blockAds,
     required bool useXrayCoreWhenPossible,
     required bool executeConfigAsIs,

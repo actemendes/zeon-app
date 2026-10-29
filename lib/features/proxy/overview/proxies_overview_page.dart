@@ -7,6 +7,7 @@ import 'package:zeon/core/localization/translations.dart';
 import 'package:zeon/core/model/failures.dart';
 import 'package:zeon/core/ui/ui_names.dart';
 import 'package:zeon/features/proxy/model/proxy_display_name.dart';
+import 'package:zeon/features/proxy/overview/auto_selection_settings.dart';
 import 'package:zeon/features/proxy/overview/proxies_overview_notifier.dart';
 import 'package:zeon/features/proxy/widget/proxy_tile.dart';
 import 'package:zeon/features/settings/data/config_option_repository.dart';
@@ -84,6 +85,8 @@ class ProxiesOverviewPage extends HookConsumerWidget with PresLogger {
                   ),
                   icon: const Icon(Icons.speed_rounded, size: 22),
                 ),
+                const SizedBox(width: 10),
+                AutoSelectionSettingsButton(group: proxies.valueOrNull, translations: t),
               ],
             ),
           ),

@@ -404,11 +404,15 @@ func setOutbounds(options *option.Options, input *option.Options, opt *HiddifyOp
 	// 		InterruptExistConnections: true,
 	// 	},
 	// }
+	autoTags, err := filterAutoSelectOutbounds(tags, opt)
+	if err != nil {
+		return err
+	}
 	urlTest := option.Outbound{
 		Type: C.TypeBalancer,
 		Tag:  OutboundURLTestTag,
 		Options: &option.BalancerOutboundOptions{
-			Outbounds:            tags,
+			Outbounds:            autoTags,
 			Strategy:             "lowest-delay",
 			DelayAcceptableRatio: 2,
 			IPv6Mode:             opt.IPv6Mode,
@@ -431,7 +435,7 @@ func setOutbounds(options *option.Options, input *option.Options, opt *HiddifyOp
 		Type: C.TypeBalancer,
 		Tag:  OutboundRoundRobinTag,
 		Options: &option.BalancerOutboundOptions{
-			Outbounds:            tags,
+			Outbounds:            autoTags,
 			Strategy:             balancerStrategy,
 			DelayAcceptableRatio: 2,
 			IPv6Mode:             opt.IPv6Mode,
@@ -523,6 +527,77 @@ func setOutbounds(options *option.Options, input *option.Options, opt *HiddifyOp
 	)
 
 	return nil
+}
+
+// filterAutoSelectOutbounds limits only the synthetic automatic groups. The
+// full selector keeps every leaf so an explicit manual choice still works.
+func filterAutoSelectOutbounds(tags []string, opt *HiddifyOptions) ([]string, error) {
+	if len(opt.AutoSelectExcludedGroups) == 0 && len(opt.AutoSelectExcludedTags) == 0 {
+		return tags, nil
+	}
+	excludedGroups := make(map[string]struct{}, len(opt.AutoSelectExcludedGroups))
+	for _, group := range opt.AutoSelectExcludedGroups {
+		excludedGroups[strings.ToLower(strings.TrimSpace(group))] = struct{}{}
+	}
+	excludedTags := make(map[string]struct{}, len(opt.AutoSelectExcludedTags))
+	for _, tag := range opt.AutoSelectExcludedTags {
+		excludedTags[tag] = struct{}{}
+	}
+	filtered := make([]string, 0, len(tags))
+	for _, tag := range tags {
+		_, exactExcluded := excludedTags[tag]
+		if exactExcluded || autoSelectTagMatchesExcludedGroup(tag, excludedGroups) {
+			continue
+		}
+		filtered = append(filtered, tag)
+	}
+	if len(filtered) == 0 && len(tags) > 0 {
+		return nil, fmt.Errorf("automatic selection excludes all %d available outbounds; keep at least one server in automatic selection", len(tags))
+	}
+	return filtered, nil
+}
+
+func autoSelectTagMatchesExcludedGroup(tag string, excludedGroups map[string]struct{}) bool {
+	if country := autoSelectCountryFromTag(tag); country != "" {
+		if _, excluded := excludedGroups["country:"+country]; excluded {
+			return true
+		}
+	}
+	if kind := autoSelectKindFromTag(tag); kind != "" {
+		if _, excluded := excludedGroups["kind:"+kind]; excluded {
+			return true
+		}
+	}
+	return false
+}
+
+func autoSelectCountryFromTag(tag string) string {
+	runes := []rune(tag)
+	for index := 0; index+1 < len(runes); index++ {
+		first, second := runes[index], runes[index+1]
+		if first >= 0x1F1E6 && first <= 0x1F1FF && second >= 0x1F1E6 && second <= 0x1F1FF {
+			return strings.ToLower(string([]rune{first - 0x1F1E6 + 'A', second - 0x1F1E6 + 'A'}))
+		}
+	}
+	return ""
+}
+
+func autoSelectKindFromTag(tag string) string {
+	parts := strings.Split(tag, "|")
+	if len(parts) < 2 {
+		return ""
+	}
+	replacer := strings.NewReplacer("⚡", "", "📱", "", "\uFE0F", "")
+	for _, part := range parts[1:] {
+		normalized := strings.ToUpper(strings.TrimSpace(replacer.Replace(part)))
+		switch normalized {
+		case "БЫСТРЫЙ":
+			return "fast"
+		case "СВЯЗЬ":
+			return "bypass"
+		}
+	}
+	return ""
 }
 
 func isBlockedConnectionTestUrl(d string) bool {

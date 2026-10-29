@@ -91,6 +91,18 @@ void main() {
     expect(json["execute-config-as-is"], false);
     expect(json.keys.where((key) => key.startsWith("smart_active_debug_")), isEmpty);
 
+    final legacyJson = option.toJson()
+      ..remove("auto-select-excluded-groups")
+      ..remove("auto-select-excluded-outbounds");
+    final legacyOption = SingboxConfigOption.fromJson(legacyJson);
+    expect(legacyOption.autoSelectExcludedGroups, isEmpty);
+    expect(legacyOption.autoSelectExcludedOutbounds, isEmpty);
+    final exclusions = option
+        .copyWith(autoSelectExcludedGroups: ["country:RU"], autoSelectExcludedOutbounds: ["🇷🇺 Россия | БЫСТРЫЙ | 1"])
+        .toCoreJson();
+    expect(exclusions["auto-select-excluded-groups"], ["country:RU"]);
+    expect(exclusions["auto-select-excluded-outbounds"], ["🇷🇺 Россия | БЫСТРЫЙ | 1"]);
+
     final fullConfigJson = option.copyWith(executeConfigAsIs: true).toCoreJson();
     expect(fullConfigJson["enable-full-config"], true);
     expect(fullConfigJson["execute-config-as-is"], true);

@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:dartx/dartx.dart';
 import 'package:fpdart/fpdart.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
@@ -17,6 +19,16 @@ import 'package:zeon/singbox/model/singbox_config_option.dart';
 import 'package:zeon/singbox/model/singbox_rule.dart';
 import 'package:zeon/utils/utils.dart';
 
+List<String> _stringListFromJson(String value) {
+  final decoded = jsonDecode(value);
+  if (decoded is! List || decoded.any((item) => item is! String)) {
+    throw const FormatException('Expected a JSON string list');
+  }
+  return decoded.cast<String>();
+}
+
+String _stringListToJson(List<String> value) => jsonEncode(value);
+
 abstract class ConfigOptions {
   static const _mobileUrlTestInterval = Duration(minutes: 3);
   static const _desktopUrlTestInterval = Duration(minutes: 15);
@@ -33,6 +45,20 @@ abstract class ConfigOptions {
     BalancerStrategy.smartActiveAuto,
     mapFrom: (value) => BalancerStrategy.values.firstWhere((e) => e.key == value),
     mapTo: (value) => value.key,
+  );
+
+  static final autoSelectExcludedGroups = PreferencesNotifier.create<List<String>, String>(
+    "auto-select-excluded-groups",
+    const <String>[],
+    mapFrom: _stringListFromJson,
+    mapTo: _stringListToJson,
+  );
+
+  static final autoSelectExcludedOutbounds = PreferencesNotifier.create<List<String>, String>(
+    "auto-select-excluded-outbounds",
+    const <String>[],
+    mapFrom: _stringListFromJson,
+    mapTo: _stringListToJson,
   );
 
   static final region = PreferencesNotifier.create<Region, String>(
@@ -322,6 +348,8 @@ abstract class ConfigOptions {
   static final Map<String, StateNotifierProvider<PreferencesNotifier, dynamic>> preferences = {
     "region": region,
     "balancer-strategy": balancerStrategy,
+    "auto-select-excluded-groups": autoSelectExcludedGroups,
+    "auto-select-excluded-outbounds": autoSelectExcludedOutbounds,
     "block-ads": blockAds,
     "use-xray-core-when-possible": useXrayCoreWhenPossible,
     "service-mode": serviceMode,
@@ -395,6 +423,8 @@ abstract class ConfigOptions {
     return SingboxConfigOption(
       region: ref.watch(region).name,
       balancerStrategy: ref.watch(balancerStrategy),
+      autoSelectExcludedGroups: ref.watch(autoSelectExcludedGroups),
+      autoSelectExcludedOutbounds: ref.watch(autoSelectExcludedOutbounds),
       blockAds: ref.watch(blockAds),
       useXrayCoreWhenPossible: ref.watch(useXrayCoreWhenPossible),
       executeConfigAsIs: ref.watch(enableFullConfig) || ref.watch(executeConfigAsIs),

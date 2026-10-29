@@ -316,13 +316,14 @@ Future<ProviderContainer> pumpPage(
   double keyboard = 0,
   bool light = false,
   ProxiesOverviewNotifier Function()? proxies,
+  Map<String, Object> initialPreferences = const {'auto_selection_settings_hint_seen': true},
 }) async {
   await tester.pumpWidget(const SizedBox.shrink());
   tester.view.devicePixelRatio = 1;
   tester.view.physicalSize = size;
   addTearDown(tester.view.resetPhysicalSize);
   addTearDown(tester.view.resetDevicePixelRatio);
-  SharedPreferences.setMockInitialValues({});
+  SharedPreferences.setMockInitialValues(initialPreferences);
   final prefs = await SharedPreferences.getInstance();
   final container = ProviderContainer(
     overrides: [
