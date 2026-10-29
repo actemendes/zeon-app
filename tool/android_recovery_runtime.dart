@@ -18,6 +18,7 @@ import 'package:zeon/features/profile/notifier/active_profile_notifier.dart';
 import 'package:zeon/features/proxy/model/proxy_failure.dart';
 import 'package:zeon/features/proxy/overview/proxies_overview_notifier.dart';
 import 'package:zeon/features/settings/data/config_option_repository.dart';
+import 'package:zeon/features/settings/notifier/config_option/config_option_notifier.dart';
 import 'package:zeon/singbox/model/core_status.dart';
 import 'package:zeon/singbox/model/singbox_config_enum.dart';
 import 'package:zeon/zeoncore/generated/v2/hcommon/common.pb.dart';
@@ -98,10 +99,24 @@ class _AndroidRuntimeHarness {
       await _runP03R17();
       return;
     }
+    // The app reconnects from ConnectionWrapper (a widget listener) when
+    // ConfigOptionNotifier requests a restart. This harness has no widget tree,
+    // so it mirrors that production listener to exercise the same reconnect.
+    final configReconnect = container.listen<AsyncValue<bool>>(configOptionNotifierProvider, (previous, next) {
+      if (next case AsyncData(value: true)) {
+        _event('auto_exclusions_config_reconnect_requested');
+        unawaited(
+          Future<void>(() async {
+            await notifier.reconnect(await container.read(activeProfileProvider.future));
+          }).catchError((Object error) => _event('auto_exclusions_config_reconnect_failed', {'error_type': '${error.runtimeType}'})),
+        );
+      }
+    });
     try {
       await _runAutoExclusions();
     } finally {
       await _ensureStopped('auto-exclusions-restore');
+      configReconnect.close();
       if (originalProxySelection != null) {
         final group = await _selectorGroup();
         if (group.items.any((item) => item.tag == originalProxySelection)) {
