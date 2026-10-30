@@ -101,7 +101,7 @@ class AndroidAppsPage extends HookConsumerWidget {
             ),
       body: combinedList.when(
         data: (items) => ListView.builder(
-          padding: const EdgeInsets.fromLTRB(16, 12, 16, 32),
+          padding: EdgeInsets.fromLTRB(16, 12, 16, 32 + MediaQuery.paddingOf(context).bottom),
           itemCount: items.length,
           itemBuilder: (context, index) {
             final item = items[index];

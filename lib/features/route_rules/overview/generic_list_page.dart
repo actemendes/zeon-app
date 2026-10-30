@@ -142,7 +142,7 @@ class GenericListPage extends HookConsumerWidget {
               ],
             )
           : ListView.builder(
-              padding: const EdgeInsets.fromLTRB(16, 12, 16, 88),
+              padding: EdgeInsets.fromLTRB(16, 12, 16, 88 + MediaQuery.paddingOf(context).bottom),
               itemCount: list.length,
               itemBuilder: (context, index) {
                 final itemStr = '${list[index]}';

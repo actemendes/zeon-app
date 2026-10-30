@@ -350,7 +350,7 @@ class PerAppProxyPage extends HookConsumerWidget with PresLogger {
           : null,
       body: displayedApps.when(
         data: (packages) => ListView.builder(
-          padding: const EdgeInsets.fromLTRB(16, 12, 16, 88),
+          padding: EdgeInsets.fromLTRB(16, 12, 16, 88 + MediaQuery.paddingOf(context).bottom),
           controller: scrollController,
           itemBuilder: (context, index) {
             final package = packages[index];

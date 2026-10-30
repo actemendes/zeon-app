@@ -86,7 +86,7 @@ class RulesPage extends HookConsumerWidget {
               ],
             )
           : ReorderableListView.builder(
-              padding: const EdgeInsets.fromLTRB(16, 12, 16, 88),
+              padding: EdgeInsets.fromLTRB(16, 12, 16, 88 + MediaQuery.paddingOf(context).bottom),
               buildDefaultDragHandles: false,
               proxyDecorator: (child, index, animation) => Material(color: Colors.transparent, child: child),
               onReorder: ref.read(rulesNotifierProvider.notifier).reorder,

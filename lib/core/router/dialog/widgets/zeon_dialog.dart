@@ -167,10 +167,23 @@ class ZeonDialog extends StatelessWidget {
                     mainAxisSize: MainAxisSize.min,
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
-                      header,
-                      const SizedBox(height: 22),
-                      Flexible(child: SingleChildScrollView(child: body)),
-                      if (footer != null || (actions?.isNotEmpty ?? false)) ...[const SizedBox(height: 24), buttons],
+                      ColoredBox(
+                        color: cs.secondaryContainer,
+                        child: Padding(padding: const EdgeInsets.only(bottom: 22), child: header),
+                      ),
+                      Flexible(
+                        child: ClipRect(
+                          child: Material(
+                            type: MaterialType.transparency,
+                            child: SingleChildScrollView(child: body),
+                          ),
+                        ),
+                      ),
+                      if (footer != null || (actions?.isNotEmpty ?? false))
+                        ColoredBox(
+                          color: cs.secondaryContainer,
+                          child: Padding(padding: const EdgeInsets.only(top: 24), child: buttons),
+                        ),
                     ],
                   );
                 },

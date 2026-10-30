@@ -3,6 +3,7 @@ import 'package:flutter_hooks/flutter_hooks.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:zeon/core/preferences/general_preferences.dart';
 import 'package:zeon/core/router/dialog/widgets/zeon_dialog.dart';
+import 'package:zeon/features/proxy/active/ip_widget.dart';
 import 'package:zeon/features/proxy/model/proxy_display_name.dart';
 import 'package:zeon/features/settings/data/config_option_repository.dart';
 import 'package:zeon/gen/translations.g.dart';
@@ -302,15 +303,32 @@ class _GroupSwitch extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    final Widget leading = group.countryCode != null
+        ? IgnorePointer(child: IPCountryFlag(countryCode: group.countryCode, size: 28))
+        : SizedBox(
+            width: 28,
+            height: 28,
+            child: Icon(
+              group.id == 'kind:fast' ? Icons.bolt_rounded : Icons.smartphone_rounded,
+              size: 22,
+              color: cs.onSurface,
+            ),
+          );
+
     return Padding(
       padding: const EdgeInsets.only(bottom: 8),
-      child: SwitchListTile(
-        contentPadding: const EdgeInsets.symmetric(horizontal: 14),
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
-        tileColor: Theme.of(context).colorScheme.surface,
-        title: Text(group.title),
-        value: value,
-        onChanged: onChanged,
+      child: Material(
+        color: cs.surface,
+        borderRadius: BorderRadius.circular(14),
+        clipBehavior: Clip.antiAlias,
+        child: SwitchListTile(
+          contentPadding: const EdgeInsets.symmetric(horizontal: 14),
+          secondary: leading,
+          title: Text(group.title),
+          value: value,
+          onChanged: onChanged,
+        ),
       ),
     );
   }
