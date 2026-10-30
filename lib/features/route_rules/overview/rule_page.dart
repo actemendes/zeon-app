@@ -78,6 +78,7 @@ class RulePage extends HookConsumerWidget {
               children: [
                 SettingText(
                   title: RuleEnum.name.present(t),
+                  help: t.settingsHelp.ruleName,
                   icon: Icons.label_outline_rounded,
                   value: ref.watch(ruleNotifierProvider(ruleListOrder).select((value) => value.name)),
                   setValue: (value) =>
@@ -85,6 +86,7 @@ class RulePage extends HookConsumerWidget {
                 ),
                 SettingRadio<Outbound>(
                   title: RuleEnum.outbound.present(t),
+                  help: t.settingsHelp.ruleOutbound,
                   icon: Icons.alt_route_rounded,
                   values: Outbound.values,
                   value: ref.watch(ruleNotifierProvider(ruleListOrder).select((value) => value.outbound)),
@@ -102,6 +104,7 @@ class RulePage extends HookConsumerWidget {
                   SettingsTile(
                     leading: const Icon(Icons.apps_rounded),
                     title: Text(t.pages.settings.routing.perAppProxy.title),
+                    help: t.settingsHelp.ruleApps,
                     subtitle: Text(
                       processPaths.isEmpty ? t.common.empty : '${processPaths.length}',
                     ),
@@ -115,6 +118,7 @@ class RulePage extends HookConsumerWidget {
                 if (PlatformUtils.isAndroid || packageNames.isNotEmpty)
                   SettingGenericList<String>(
                     title: RuleEnum.packageName.present(t),
+                    help: t.settingsHelp.rulePackageName,
                     icon: Icons.apps_rounded,
                     values: packageNames,
                     onTap: () => Navigator.of(context).push(
@@ -129,6 +133,7 @@ class RulePage extends HookConsumerWidget {
                 if (PlatformUtils.isDesktop || processPaths.isNotEmpty)
                   SettingGenericList<String>(
                     title: RuleEnum.processPath.present(t),
+                    help: t.settingsHelp.ruleProcessPath,
                     icon: Icons.folder_open_rounded,
                     values: processPaths,
                     onTap: () => Navigator.of(context).push(
@@ -149,6 +154,7 @@ class RulePage extends HookConsumerWidget {
                 if (PlatformUtils.isDesktop || processNames.isNotEmpty)
                   SettingGenericList<String>(
                     title: RuleEnum.processName.present(t),
+                    help: t.settingsHelp.ruleProcessName,
                     icon: Icons.terminal_rounded,
                     values: processNames,
                     onTap: () => Navigator.of(context).push(
@@ -173,6 +179,7 @@ class RulePage extends HookConsumerWidget {
               children: [
                 SettingGenericList<String>(
                   title: RuleEnum.domain.present(t),
+                  help: t.settingsHelp.ruleDomain,
                   icon: Icons.language_rounded,
                   values: ref.watch(ruleNotifierProvider(ruleListOrder).select((value) => value.domains)),
                   onTap: () => Navigator.of(context).push(
@@ -191,6 +198,7 @@ class RulePage extends HookConsumerWidget {
                 ),
                 SettingGenericList<String>(
                   title: RuleEnum.domainSuffix.present(t),
+                  help: t.settingsHelp.ruleDomainSuffix,
                   icon: Icons.dns_rounded,
                   values: ref.watch(ruleNotifierProvider(ruleListOrder).select((value) => value.domainSuffixes)),
                   onTap: () => Navigator.of(context).push(
@@ -209,6 +217,7 @@ class RulePage extends HookConsumerWidget {
                 ),
                 SettingGenericList<String>(
                   title: RuleEnum.domainKeyword.present(t),
+                  help: t.settingsHelp.ruleDomainKeyword,
                   icon: Icons.manage_search_rounded,
                   values: ref.watch(ruleNotifierProvider(ruleListOrder).select((value) => value.domainKeywords)),
                   onTap: () => Navigator.of(context).push(
@@ -221,6 +230,7 @@ class RulePage extends HookConsumerWidget {
                 ),
                 SettingGenericList<String>(
                   title: RuleEnum.domainRegex.present(t),
+                  help: t.settingsHelp.ruleDomainRegex,
                   icon: Icons.code_rounded,
                   values: ref.watch(ruleNotifierProvider(ruleListOrder).select((value) => value.domainRegexes)),
                   onTap: () => Navigator.of(context).push(
@@ -238,6 +248,7 @@ class RulePage extends HookConsumerWidget {
               children: [
                 SettingGenericList<String>(
                   title: RuleEnum.ipCidr.present(t),
+                  help: t.settingsHelp.ruleIpCidr,
                   icon: Icons.lan_rounded,
                   values: ref.watch(ruleNotifierProvider(ruleListOrder).select((value) => value.ipCidrs)),
                   onTap: () => Navigator.of(context).push(
@@ -256,6 +267,7 @@ class RulePage extends HookConsumerWidget {
                 ),
                 SettingGenericList<String>(
                   title: RuleEnum.sourceIpCidr.present(t),
+                  help: t.settingsHelp.ruleSourceIpCidr,
                   icon: Icons.router_rounded,
                   values: ref.watch(ruleNotifierProvider(ruleListOrder).select((value) => value.sourceIpCidrs)),
                   onTap: () => Navigator.of(context).push(
@@ -279,6 +291,7 @@ class RulePage extends HookConsumerWidget {
               children: [
                 SettingRadio<Network>(
                   title: RuleEnum.network.present(t),
+                  help: t.settingsHelp.ruleNetwork,
                   icon: Icons.swap_vert_rounded,
                   values: Network.values,
                   value: ref.watch(ruleNotifierProvider(ruleListOrder).select((value) => value.network)),
@@ -289,6 +302,7 @@ class RulePage extends HookConsumerWidget {
                 ),
                 SettingCheckbox(
                   title: RuleEnum.protocol.present(t),
+                  help: t.settingsHelp.ruleProtocol,
                   icon: Icons.security_rounded,
                   values: Protocol.values,
                   selectedValues: ref.watch(ruleNotifierProvider(ruleListOrder).select((value) => value.protocols)),
@@ -299,6 +313,7 @@ class RulePage extends HookConsumerWidget {
                 ),
                 SettingGenericList<String>(
                   title: RuleEnum.portRange.present(t),
+                  help: t.settingsHelp.rulePortRange,
                   icon: Icons.numbers_rounded,
                   values: ref.watch(ruleNotifierProvider(ruleListOrder).select((value) => value.portRanges)),
                   onTap: () => Navigator.of(context).push(
@@ -317,6 +332,7 @@ class RulePage extends HookConsumerWidget {
                 ),
                 SettingGenericList<String>(
                   title: RuleEnum.sourcePortRange.present(t),
+                  help: t.settingsHelp.ruleSourcePortRange,
                   icon: Icons.pin_rounded,
                   values: ref.watch(ruleNotifierProvider(ruleListOrder).select((value) => value.sourcePortRanges)),
                   onTap: () => Navigator.of(context).push(
@@ -335,6 +351,7 @@ class RulePage extends HookConsumerWidget {
                 ),
                 SettingGenericList<String>(
                   title: RuleEnum.ruleSet.present(t),
+                  help: t.settingsHelp.ruleSet,
                   icon: Icons.dataset_linked_rounded,
                   values: ref.watch(ruleNotifierProvider(ruleListOrder).select((value) => value.ruleSets)),
                   onTap: () => Navigator.of(context).push(

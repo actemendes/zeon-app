@@ -6,6 +6,7 @@ import 'package:zeon/core/router/dialog/widgets/zeon_dialog.dart';
 import 'package:zeon/features/proxy/active/ip_widget.dart';
 import 'package:zeon/features/proxy/model/proxy_display_name.dart';
 import 'package:zeon/features/settings/data/config_option_repository.dart';
+import 'package:zeon/features/settings/widget/settings_help.dart';
 import 'package:zeon/gen/translations.g.dart';
 import 'package:zeon/zeoncore/generated/v2/hcore/hcore.pb.dart';
 
@@ -159,30 +160,44 @@ class AutoSelectionSettingsButton extends HookConsumerWidget {
       return null;
     }, [group != null, hintSeen]);
 
-    return IconButton.filledTonal(
-      key: const ValueKey('auto_selection_settings'),
-      onPressed: group == null
-          ? null
-          : () async {
-              final result = await showZeonDialog<AutoSelectionExclusions>(
-                context,
-                AutoSelectionSettingsDialog(group: group!, translations: translations),
-              );
-              if (result == null) return;
-              await Future.wait([
-                ref.read(ConfigOptions.autoSelectExcludedGroups.notifier).update(result.groups),
-                ref.read(ConfigOptions.autoSelectExcludedOutbounds.notifier).update(result.outbounds),
-              ]);
-            },
-      tooltip: translations.pages.proxies.autoSelectionSettings,
-      style: IconButton.styleFrom(
-        minimumSize: const Size(48, 48),
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
-      ),
-      icon: Badge(
-        isLabelVisible: excludedGroups.isNotEmpty,
-        smallSize: 8,
-        child: const Icon(Icons.tune_rounded, size: 22),
+    return Builder(
+      builder: (buttonContext) => GestureDetector(
+        behavior: HitTestBehavior.translucent,
+        onLongPress: () => showSettingsHelp(
+          buttonContext,
+          title: translations.pages.proxies.autoSelectionSettings,
+          message: translations.settingsHelp.autoSelectionSettings,
+        ),
+        onSecondaryTap: () => showSettingsHelp(
+          buttonContext,
+          title: translations.pages.proxies.autoSelectionSettings,
+          message: translations.settingsHelp.autoSelectionSettings,
+        ),
+        child: IconButton.filledTonal(
+          key: const ValueKey('auto_selection_settings'),
+          onPressed: group == null
+              ? null
+              : () async {
+                  final result = await showZeonDialog<AutoSelectionExclusions>(
+                    context,
+                    AutoSelectionSettingsDialog(group: group!, translations: translations),
+                  );
+                  if (result == null) return;
+                  await Future.wait([
+                    ref.read(ConfigOptions.autoSelectExcludedGroups.notifier).update(result.groups),
+                    ref.read(ConfigOptions.autoSelectExcludedOutbounds.notifier).update(result.outbounds),
+                  ]);
+                },
+          style: IconButton.styleFrom(
+            minimumSize: const Size(48, 48),
+            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+          ),
+          icon: Badge(
+            isLabelVisible: excludedGroups.isNotEmpty,
+            smallSize: 8,
+            child: const Icon(Icons.tune_rounded, size: 22),
+          ),
+        ),
       ),
     );
   }

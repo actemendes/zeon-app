@@ -11,6 +11,7 @@ import 'package:zeon/features/proxy/overview/auto_selection_settings.dart';
 import 'package:zeon/features/proxy/overview/proxies_overview_notifier.dart';
 import 'package:zeon/features/proxy/widget/proxy_tile.dart';
 import 'package:zeon/features/settings/data/config_option_repository.dart';
+import 'package:zeon/features/settings/widget/settings_help.dart';
 import 'package:zeon/singbox/model/singbox_config_enum.dart';
 import 'package:zeon/utils/utils.dart';
 
@@ -75,15 +76,29 @@ class ProxiesOverviewPage extends HookConsumerWidget with PresLogger {
                   ),
                 ),
                 const SizedBox(width: 10),
-                IconButton.filledTonal(
-                  key: const ValueKey('proxies_test_delay'),
-                  onPressed: () => ref.read(proxiesOverviewNotifierProvider.notifier).urlTest('select'),
-                  tooltip: t.pages.proxies.testDelay,
-                  style: IconButton.styleFrom(
-                    minimumSize: const Size(48, 48),
-                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+                Builder(
+                  builder: (buttonContext) => GestureDetector(
+                    behavior: HitTestBehavior.translucent,
+                    onLongPress: () => showSettingsHelp(
+                      buttonContext,
+                      title: t.pages.proxies.testDelay,
+                      message: t.settingsHelp.testDelay,
+                    ),
+                    onSecondaryTap: () => showSettingsHelp(
+                      buttonContext,
+                      title: t.pages.proxies.testDelay,
+                      message: t.settingsHelp.testDelay,
+                    ),
+                    child: IconButton.filledTonal(
+                      key: const ValueKey('proxies_test_delay'),
+                      onPressed: () => ref.read(proxiesOverviewNotifierProvider.notifier).urlTest('select'),
+                      style: IconButton.styleFrom(
+                        minimumSize: const Size(48, 48),
+                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+                      ),
+                      icon: const Icon(Icons.speed_rounded, size: 22),
+                    ),
                   ),
-                  icon: const Icon(Icons.speed_rounded, size: 22),
                 ),
                 const SizedBox(width: 10),
                 AutoSelectionSettingsButton(group: proxies.valueOrNull, translations: t),

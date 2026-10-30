@@ -13,6 +13,7 @@ class SettingRadio<T> extends ConsumerWidget {
     this.defaultValue,
     this.t,
     this.icon,
+    this.help,
   });
 
   final String title;
@@ -22,6 +23,7 @@ class SettingRadio<T> extends ConsumerWidget {
   final T? defaultValue;
   final Map<String, String>? t;
   final IconData? icon;
+  final String? help;
 
   String textWithTranslation(T e) {
     if (t == null) return '$e';
@@ -31,6 +33,7 @@ class SettingRadio<T> extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     return SettingsTile(
+      help: help,
       title: Text(title),
       subtitle: Text(textWithTranslation(value)),
       leading: icon != null ? Icon(icon) : null,

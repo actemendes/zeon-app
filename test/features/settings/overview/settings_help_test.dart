@@ -9,11 +9,18 @@ import 'package:zeon/core/localization/translations.dart';
 import 'package:zeon/core/preferences/general_preferences.dart';
 import 'package:zeon/core/preferences/preferences_provider.dart';
 import 'package:zeon/core/router/adaptive_layout/animated_branch_container.dart';
+import 'package:zeon/features/proxy/overview/proxies_overview_notifier.dart';
+import 'package:zeon/features/proxy/overview/proxies_overview_page.dart';
+import 'package:zeon/features/route_rules/notifier/rule_notifier.dart';
+import 'package:zeon/features/route_rules/overview/rule_page.dart';
+import 'package:zeon/features/route_rules/overview/rules_page.dart';
 import 'package:zeon/features/settings/overview/sections/route_options_page.dart';
 import 'package:zeon/features/settings/overview/settings_page.dart';
 import 'package:zeon/features/settings/widget/settings_help.dart';
 import 'package:zeon/features/settings/widget/settings_surface.dart';
 import 'package:zeon/gen/translations_ru.g.dart';
+import 'package:zeon/utils/platform_utils.dart';
+import 'package:zeon/zeoncore/generated/v2/hcore/hcore.pb.dart';
 
 import '../../ui/approved_interface_test.dart' as fixtures;
 
@@ -237,6 +244,107 @@ void main() {
     await fixtures.capture(tester, 'settings-ipv6-help');
   });
 
+  testWidgets('RouteOptionsPage shows long-press help for Websites and Route Rules without navigating', (tester) async {
+    final t = TranslationsRu();
+    final container = await fixtures.pumpPage(tester, const RouteOptionsPage());
+    final prefs = container.read(sharedPreferencesProvider).requireValue;
+    final before = {for (final key in prefs.getKeys()) key: prefs.get(key)};
+
+    await tester.ensureVisible(find.text(t.pages.settings.routing.websites.title));
+    await tester.longPress(find.text(t.pages.settings.routing.websites.title));
+    await tester.pumpAndSettle();
+    expect(find.byKey(card), findsOneWidget);
+    expect(find.text(t.settingsHelp.websites), findsOneWidget);
+    expect({for (final key in prefs.getKeys()) key: prefs.get(key)}, before);
+    await fixtures.capture(tester, 'hint-websites');
+    await tester.tap(find.byKey(close));
+    await tester.pumpAndSettle();
+
+    await tester.ensureVisible(find.text(t.pages.settings.routing.routeRule.title));
+    await tester.longPress(find.text(t.pages.settings.routing.routeRule.title));
+    await tester.pumpAndSettle();
+    expect(find.byKey(card), findsOneWidget);
+    expect(find.text(t.settingsHelp.routeRules), findsOneWidget);
+    expect({for (final key in prefs.getKeys()) key: prefs.get(key)}, before);
+    await fixtures.capture(tester, 'hint-route-rules');
+    await tester.tap(find.byKey(close));
+    await tester.pumpAndSettle();
+  });
+
+  testWidgets('ProxiesOverviewPage shows long-press help for Test Delay and Auto-selection Settings', (tester) async {
+    final t = TranslationsRu();
+    await fixtures.pumpPage(
+      tester,
+      const ProxiesOverviewPage(),
+      proxies: _FakeProxiesOverview.new,
+    );
+
+    await tester.longPress(find.byKey(const ValueKey('proxies_test_delay')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(card), findsOneWidget);
+    expect(find.text(t.pages.proxies.testDelay), findsWidgets);
+    expect(find.text(t.settingsHelp.testDelay), findsOneWidget);
+    await fixtures.capture(tester, 'hint-test-delay');
+    await tester.tap(find.byKey(close));
+    await tester.pumpAndSettle();
+
+    await tester.longPress(find.byKey(const ValueKey('auto_selection_settings')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(card), findsOneWidget);
+    expect(find.text(t.pages.proxies.autoSelectionSettings), findsWidgets);
+    expect(find.text(t.settingsHelp.autoSelectionSettings), findsOneWidget);
+    await fixtures.capture(tester, 'hint-auto-selection-settings');
+    await tester.tap(find.byKey(close));
+    await tester.pumpAndSettle();
+  });
+
+  testWidgets('RulesPage empty state and RulePage items show long-press help for every item', (tester) async {
+    final t = TranslationsRu();
+    await fixtures.pumpPage(tester, const RulesPage());
+
+    await tester.longPress(find.text(t.pages.settings.routing.routeRule.createRule).first);
+    await tester.pumpAndSettle();
+    expect(find.byKey(card), findsOneWidget);
+    expect(find.text(t.settingsHelp.routeRules), findsOneWidget);
+    await fixtures.capture(tester, 'hint-rule-create-empty');
+    await tester.tap(find.byKey(close));
+    await tester.pumpAndSettle();
+
+    await fixtures.pumpPage(tester, const RulePage());
+    final expectedItems = <(String, String, String)>[
+      (RuleEnum.name.present(t), t.settingsHelp.ruleName, 'hint-rule-item-name'),
+      (RuleEnum.outbound.present(t), t.settingsHelp.ruleOutbound, 'hint-rule-item-outbound'),
+      if (PlatformUtils.isDesktop) (t.pages.settings.routing.perAppProxy.title, t.settingsHelp.ruleApps, 'hint-rule-item-apps'),
+      if (PlatformUtils.isAndroid) (RuleEnum.packageName.present(t), t.settingsHelp.rulePackageName, 'hint-rule-item-package-name'),
+      if (PlatformUtils.isDesktop) (RuleEnum.processPath.present(t), t.settingsHelp.ruleProcessPath, 'hint-rule-item-process-path'),
+      if (PlatformUtils.isDesktop) (RuleEnum.processName.present(t), t.settingsHelp.ruleProcessName, 'hint-rule-item-process-name'),
+      (RuleEnum.domain.present(t), t.settingsHelp.ruleDomain, 'hint-rule-item-domain'),
+      (RuleEnum.domainSuffix.present(t), t.settingsHelp.ruleDomainSuffix, 'hint-rule-item-domain-suffix'),
+      (RuleEnum.domainKeyword.present(t), t.settingsHelp.ruleDomainKeyword, 'hint-rule-item-domain-keyword'),
+      (RuleEnum.domainRegex.present(t), t.settingsHelp.ruleDomainRegex, 'hint-rule-item-domain-regex'),
+      (RuleEnum.ipCidr.present(t), t.settingsHelp.ruleIpCidr, 'hint-rule-item-ip-cidr'),
+      (RuleEnum.sourceIpCidr.present(t), t.settingsHelp.ruleSourceIpCidr, 'hint-rule-item-source-ip-cidr'),
+      (RuleEnum.network.present(t), t.settingsHelp.ruleNetwork, 'hint-rule-item-network'),
+      (RuleEnum.protocol.present(t), t.settingsHelp.ruleProtocol, 'hint-rule-item-protocol'),
+      (RuleEnum.portRange.present(t), t.settingsHelp.rulePortRange, 'hint-rule-item-port-range'),
+      (RuleEnum.sourcePortRange.present(t), t.settingsHelp.ruleSourcePortRange, 'hint-rule-item-source-port-range'),
+      (RuleEnum.ruleSet.present(t), t.settingsHelp.ruleSet, 'hint-rule-item-rule-set'),
+    ];
+
+    for (final (title, helpText, captureName) in expectedItems) {
+      final tileTitle = find.descendant(of: find.byType(SettingsTile), matching: find.text(title)).first;
+      await tester.ensureVisible(tileTitle);
+      await tester.pumpAndSettle();
+      await tester.longPress(tileTitle);
+      await tester.pumpAndSettle();
+      expect(find.byKey(card), findsOneWidget, reason: 'Expected help card for $title');
+      expect(find.text(helpText), findsOneWidget, reason: 'Expected help text for $title');
+      await fixtures.capture(tester, captureName);
+      await tester.tap(find.byKey(close));
+      await tester.pumpAndSettle();
+    }
+  });
+
   testWidgets('keyboard activation teaches; live low-power toggle stops motion', (tester) async {
     final container = await pumpHelp(tester, lesson(), reduced: false);
     expect(tester.binding.hasScheduledFrame, isTrue);
@@ -326,4 +434,24 @@ void main() {
       expect(tester.takeException(), isNull);
     });
   }
+}
+
+class _FakeProxiesOverview extends ProxiesOverviewNotifier {
+  @override
+  Stream<OutboundGroup?> build() => Stream.value(
+    OutboundGroup(
+      tag: 'select',
+      type: 'selector',
+      selected: 'nl-fast',
+      items: [
+        OutboundInfo(
+          tag: 'nl-fast',
+          tagDisplay: 'Нидерланды | БЫСТРЫЙ',
+          type: 'vless',
+          urlTestDelay: 42,
+          isVisible: true,
+        ),
+      ],
+    ),
+  );
 }

@@ -166,6 +166,7 @@ class SiteRoutingPage extends HookConsumerWidget {
                     SettingsTile(
                       leading: const Icon(Icons.language_rounded),
                       title: Text(t.pages.settings.routing.websites.addNew),
+                      help: t.settingsHelp.websites,
                       subtitle: Text(t.pages.settings.routing.websites.empty),
                       onTap: () => _showAddDialog(ref: ref, t: t, websites: websites, notifier: websitesNotifier),
                     ),

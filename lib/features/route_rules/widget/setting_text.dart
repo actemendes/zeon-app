@@ -13,6 +13,7 @@ class SettingText extends ConsumerWidget {
     this.defaultValue,
     this.validator,
     this.icon,
+    this.help,
   });
 
   final String title;
@@ -21,11 +22,13 @@ class SettingText extends ConsumerWidget {
   final String? defaultValue;
   final FormFieldValidator<String>? validator;
   final IconData? icon;
+  final String? help;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final t = ref.watch(translationsProvider).requireValue;
     return SettingsTile(
+      help: help,
       title: Text(title),
       subtitle: Text(value.isEmpty ? t.common.empty : value),
       leading: icon != null ? Icon(icon) : null,

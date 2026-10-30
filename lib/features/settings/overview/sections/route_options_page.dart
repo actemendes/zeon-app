@@ -74,7 +74,7 @@ class RouteOptionsPage extends HookConsumerWidget {
                 ),
               SettingsTile(
                 title: Text(t.pages.settings.routing.websites.title),
-                help: t.settingsHelp.apps,
+                help: t.settingsHelp.websites,
                 leading: const Icon(Icons.language_rounded),
                 trailing: SizedBox(
                   width: 46,
@@ -101,6 +101,7 @@ class RouteOptionsPage extends HookConsumerWidget {
               ),
               SettingsTile(
                 title: Text(t.pages.settings.routing.routeRule.title),
+                help: t.settingsHelp.routeRules,
                 leading: const Icon(Icons.alt_route_rounded),
                 onTap: () {
                   if (context.mounted) context.goNamed('routeRules');

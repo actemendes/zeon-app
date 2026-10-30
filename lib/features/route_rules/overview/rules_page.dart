@@ -77,6 +77,7 @@ class RulesPage extends HookConsumerWidget {
                     SettingsTile(
                       leading: const Icon(Icons.alt_route_rounded),
                       title: Text(t.pages.settings.routing.routeRule.createRule),
+                      help: t.settingsHelp.routeRules,
                       subtitle: Text(t.common.empty),
                       onTap: () =>
                           Navigator.of(context).push(MaterialPageRoute(builder: (context) => const RulePage())),

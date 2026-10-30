@@ -15,6 +15,7 @@ class SettingGenericList<T extends Object> extends ConsumerWidget {
     this.isPackageName = false,
     this.showPlatformWarning = false,
     this.icon,
+    this.help,
   });
 
   final String title;
@@ -24,6 +25,7 @@ class SettingGenericList<T extends Object> extends ConsumerWidget {
   final bool isPackageName;
   final bool showPlatformWarning;
   final IconData? icon;
+  final String? help;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -33,6 +35,7 @@ class SettingGenericList<T extends Object> extends ConsumerWidget {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         SettingsTile(
+          help: help,
           title: Text(title),
           leading: icon != null ? Icon(icon) : null,
           subtitle: showPlatformWarning

@@ -15,6 +15,7 @@ class SettingCheckbox extends ConsumerWidget {
     this.defaultValue,
     this.t,
     this.icon,
+    this.help,
   });
 
   final String title;
@@ -24,6 +25,7 @@ class SettingCheckbox extends ConsumerWidget {
   final List<ProtobufEnum>? defaultValue;
   final Map<String, String>? t;
   final IconData? icon;
+  final String? help;
 
   String textWithTranslation(List<ProtobufEnum> e, WidgetRef ref) {
     if (t == null) {
@@ -38,6 +40,7 @@ class SettingCheckbox extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     return SettingsTile(
+      help: help,
       title: Text(title),
       subtitle: Text(textWithTranslation(selectedValues, ref)),
       leading: icon != null ? Icon(icon) : null,
