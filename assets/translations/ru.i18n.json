@@ -580,7 +580,9 @@
         "paymentHistory": "История платежей",
         "community": "Сообщество",
         "support": "Поддержка",
-        "bindAccount": "Привязать аккаунт"
+        "bindAccount": "Привязать аккаунт",
+        "manageProfile": "Управление профилем",
+        "openProfileError": "Не удалось открыть профиль"
       },
       "cta": {
         "renew": "Продлить",

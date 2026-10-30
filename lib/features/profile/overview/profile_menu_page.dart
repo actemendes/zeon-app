@@ -119,9 +119,10 @@ class ProfileMenuPage extends HookConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final t = ref.watch(translationsProvider).requireValue;
     final profilesCount = ref.watch(profilesNotifierProvider).valueOrNull?.length ?? 0;
-    final sections = <({String title, IconData icon, IconData trailingIcon, VoidCallback? onTap})>[
+    final sections = <({Key? key, String title, IconData icon, IconData trailingIcon, VoidCallback? onTap})>[
       if (profilesCount > 1)
         (
+          key: null,
           title: t.pages.profiles.viewAllProfiles,
           icon: Icons.list_alt_rounded,
           trailingIcon: Icons.chevron_right_rounded,
@@ -134,12 +135,31 @@ class ProfileMenuPage extends HookConsumerWidget {
           },
         ),
       (
+        key: const ValueKey(UiNames.buttonProfileManage),
+        title: t.pages.profileDetails.menu.manageProfile,
+        icon: Icons.manage_accounts_rounded,
+        trailingIcon: Icons.arrow_outward_rounded,
+        onTap: () {
+          final profile = ref.read(activeProfileProvider).valueOrNull;
+          unawaited(
+            openExternalSubscriptionAccount(
+              context,
+              ref,
+              profile is RemoteProfileEntity ? profile : null,
+              errorMessage: t.pages.profileDetails.menu.openProfileError,
+            ),
+          );
+        },
+      ),
+      (
+        key: null,
         title: t.pages.profileDetails.menu.bindAccount,
         icon: Icons.link_rounded,
         trailingIcon: Icons.chevron_right_rounded,
         onTap: () => context.pushNamed('profileLinkAccount'),
       ),
       (
+        key: null,
         title: t.pages.profileDetails.menu.community,
         icon: Icons.groups_rounded,
         trailingIcon: Icons.arrow_outward_rounded,
@@ -148,6 +168,7 @@ class ProfileMenuPage extends HookConsumerWidget {
         },
       ),
       (
+        key: null,
         title: t.pages.profileDetails.menu.support,
         icon: Icons.support_agent_rounded,
         trailingIcon: Icons.arrow_outward_rounded,
@@ -183,6 +204,7 @@ class ProfileMenuPage extends HookConsumerWidget {
                         ),
                       ),
                     _ProfileMenuSection(
+                      key: sections[i].key,
                       title: sections[i].title,
                       icon: sections[i].icon,
                       trailingIcon: sections[i].trailingIcon,
@@ -332,6 +354,7 @@ class _ProfileSummaryBlock extends HookConsumerWidget {
 
 class _ProfileMenuSection extends StatelessWidget {
   const _ProfileMenuSection({
+    super.key,
     required this.title,
     required this.icon,
     this.trailingIcon = Icons.chevron_right_rounded,

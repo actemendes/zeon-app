@@ -8,11 +8,25 @@ import 'package:zeon/features/profile/model/profile_entity.dart';
 import 'package:zeon/features/profile/overview/tv_subscription_payment_dialog.dart';
 import 'package:zeon/utils/utils.dart';
 
-Future<void> openExternalSubscriptionAccount(BuildContext context, WidgetRef ref, RemoteProfileEntity? profile) async {
+Future<void> openExternalSubscriptionAccount(
+  BuildContext context,
+  WidgetRef ref,
+  RemoteProfileEntity? profile, {
+  String? errorMessage,
+}) async {
   final isTv = await ref.read(androidTvProvider.future);
   if (!context.mounted) return;
   if (isTv) {
-    final uri = buildExternalSubscriptionAccountUri(profileUrl: profile?.url, webPageUrl: profile?.subInfo?.webPageUrl);
+    var uri = buildExternalSubscriptionAccountUri(profileUrl: profile?.url, webPageUrl: profile?.subInfo?.webPageUrl);
+    if (uri == null) {
+      final raw = (profile?.subInfo?.webPageUrl ?? profile?.url)?.trim();
+      if (raw != null && raw.isNotEmpty) {
+        final parsed = Uri.tryParse(raw);
+        if (parsed != null && (parsed.scheme == 'http' || parsed.scheme == 'https')) {
+          uri = parsed.replace(fragment: 'profile');
+        }
+      }
+    }
     if (uri != null && profile != null) {
       final service = ref.read(externalSubscriptionSyncServiceProvider);
       await showZeonDialog<void>(
@@ -25,12 +39,12 @@ Future<void> openExternalSubscriptionAccount(BuildContext context, WidgetRef ref
       return;
     }
     final t = ref.read(translationsProvider).requireValue;
-    CustomToast.error(t.pages.profileDetails.specialServers.paymentLaunchError).show(context);
+    CustomToast.error(errorMessage ?? t.pages.profileDetails.specialServers.paymentLaunchError).show(context);
     return;
   }
   final opened = await ref.read(externalSubscriptionSyncServiceProvider).openExternalAccount(profile);
   if (opened || !context.mounted) return;
 
   final t = ref.read(translationsProvider).requireValue;
-  CustomToast.error(t.pages.profileDetails.specialServers.paymentLaunchError).show(context);
+  CustomToast.error(errorMessage ?? t.pages.profileDetails.specialServers.paymentLaunchError).show(context);
 }

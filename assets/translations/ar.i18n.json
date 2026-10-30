@@ -565,7 +565,9 @@
     "profileDetails": {
       "title": "الملف الشخصي",
       "menu": {
-        "bindAccount": "ربط الحساب"
+        "bindAccount": "ربط الحساب",
+        "manageProfile": "إدارة الملف الشخصي",
+        "openProfileError": "تعذر فتح الملف الشخصي"
       },
       "linkAccount": {
         "title": "ربط الحساب",

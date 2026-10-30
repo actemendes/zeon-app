@@ -44,6 +44,7 @@ abstract final class UiNames {
   static const buttonIntroBindSubmit = 'button_intro_bind_submit';
 
   // Profile link account
+  static const buttonProfileManage = 'button_profile_manage';
   static const textProfileLinkHint = 'text_profile_link_hint';
   static const textProfileLinkLabel = 'text_profile_link_label';
   static const panelProfileLinkAccount = 'panel_profile_link_account';

@@ -554,7 +554,9 @@
     "profileDetails": {
       "title": "Profil",
       "menu": {
-        "bindAccount": "Hesabı bağla"
+        "bindAccount": "Hesabı bağla",
+        "manageProfile": "Profili yönet",
+        "openProfileError": "Profil açılamadı"
       },
       "linkAccount": {
         "title": "Hesabı bağla",

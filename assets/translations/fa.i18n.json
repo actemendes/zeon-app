@@ -555,7 +555,9 @@
     "profileDetails": {
       "title": "پروفایل",
       "menu": {
-        "bindAccount": "اتصال حساب"
+        "bindAccount": "اتصال حساب",
+        "manageProfile": "مدیریت نمایه",
+        "openProfileError": "نمایه باز نشد"
       },
       "linkAccount": {
         "title": "اتصال حساب",

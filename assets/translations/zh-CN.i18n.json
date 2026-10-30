@@ -554,7 +554,9 @@
     "profileDetails": {
       "title": "配置文件",
       "menu": {
-        "bindAccount": "绑定账号"
+        "bindAccount": "绑定账号",
+        "manageProfile": "管理个人资料",
+        "openProfileError": "无法打开个人资料"
       },
       "linkAccount": {
         "title": "绑定账号",

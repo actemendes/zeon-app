@@ -555,7 +555,9 @@
     "profileDetails": {
       "title": "Perfil",
       "menu": {
-        "bindAccount": "Vincular conta"
+        "bindAccount": "Vincular conta",
+        "manageProfile": "Gerenciar perfil",
+        "openProfileError": "Não foi possível abrir o perfil"
       },
       "linkAccount": {
         "title": "Vincular conta",

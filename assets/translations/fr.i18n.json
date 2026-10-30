@@ -555,7 +555,9 @@
     "profileDetails": {
       "title": "Profil",
       "menu": {
-        "bindAccount": "Lier le compte"
+        "bindAccount": "Lier le compte",
+        "manageProfile": "Gérer le profil",
+        "openProfileError": "Impossible d'ouvrir le profil"
       },
       "linkAccount": {
         "title": "Lier le compte",

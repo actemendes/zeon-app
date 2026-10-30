@@ -31,7 +31,16 @@ class ExternalSubscriptionSyncService with InfraLogger {
   }
 
   Future<bool> openExternalAccount(RemoteProfileEntity? profile) async {
-    final uri = buildExternalSubscriptionAccountUri(profileUrl: profile?.url, webPageUrl: profile?.subInfo?.webPageUrl);
+    var uri = buildExternalSubscriptionAccountUri(profileUrl: profile?.url, webPageUrl: profile?.subInfo?.webPageUrl);
+    if (uri == null) {
+      final raw = (profile?.subInfo?.webPageUrl ?? profile?.url)?.trim();
+      if (raw != null && raw.isNotEmpty) {
+        final parsed = Uri.tryParse(raw);
+        if (parsed != null && (parsed.scheme == 'http' || parsed.scheme == 'https')) {
+          uri = parsed.replace(fragment: 'profile');
+        }
+      }
+    }
     if (uri == null) {
       loggy.warning('external subscription account launch skipped [reason=missing_open_profile_url]');
       return false;

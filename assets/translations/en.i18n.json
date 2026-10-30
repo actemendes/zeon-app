@@ -574,7 +574,9 @@
         "paymentHistory": "Payment history",
         "community": "Community",
         "support": "Support",
-        "bindAccount": "Link account"
+        "bindAccount": "Link account",
+        "manageProfile": "Manage profile",
+        "openProfileError": "Could not open profile"
       },
       "cta": {
         "renew": "Renew",

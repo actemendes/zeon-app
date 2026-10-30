@@ -554,7 +554,9 @@
     "profileDetails": {
       "title": "Profil",
       "menu": {
-        "bindAccount": "Tautkan akun"
+        "bindAccount": "Tautkan akun",
+        "manageProfile": "Kelola profil",
+        "openProfileError": "Tidak dapat membuka profil"
       },
       "linkAccount": {
         "title": "Tautkan akun",

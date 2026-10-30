@@ -554,7 +554,9 @@
     "profileDetails": {
       "title": "設定檔",
       "menu": {
-        "bindAccount": "綁定帳號"
+        "bindAccount": "綁定帳號",
+        "manageProfile": "管理個人資料",
+        "openProfileError": "無法開啟個人資料"
       },
       "linkAccount": {
         "title": "綁定帳號",
