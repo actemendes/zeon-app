@@ -249,7 +249,8 @@
       "sortOptions": {
         "unsorted": "Default",
         "name": "Berdasarkan abjad",
-        "delay": "Berdasarkan latensi"
+        "delay": "Berdasarkan latensi",
+        "usage": "Berdasarkan penggunaan"
       },
       "ipInfo": {
         "address": "Alamat IP",
@@ -534,6 +535,19 @@
           "ZW": "Zimbabwe",
           "ZZ": "Wilayah Tidak Dikenal"
         }
+      },
+      "autoSelectionSettings": "Pengaturan pilihan otomatis",
+      "autoSelectionSettingsDescription": "Pilih server mana yang berpartisipasi dalam pemilihan otomatis. Server yang dikecualikan tetap dapat dipilih secara manual.",
+      "autoSelectionServerTypes": "Tipe server",
+      "autoSelectionCountries": "Negara",
+      "autoSelectionAtLeastOne": "Biarkan setidaknya satu server tersedia untuk pemilihan otomatis.",
+      "autoSelectionSettingsHint": "Di samping tombol uji latensi terdapat pengaturan pemilihan otomatis. Gunakan ini untuk mengecualikan tipe server atau negara agar VPN tidak berpindah ke sana secara otomatis.",
+      "autoSelectionSettingsHintAction": "Mengerti",
+      "ipv6": {
+        "supported": "IPv6 ✓",
+        "unavailable": "IPv6 tidak tersedia",
+        "notTested": "IPv6 belum diperiksa",
+        "checking": "Memeriksa IPv6…"
       }
     },
     "profiles": {
@@ -577,11 +591,37 @@
       "menu": {
         "bindAccount": "Tautkan akun",
         "manageProfile": "Kelola profil",
-        "openProfileError": "Tidak dapat membuka profil"
+        "openProfileError": "Tidak dapat membuka profil",
+        "inviteFriend": "Undang teman",
+        "news": "Berita",
+        "paymentHistory": "Riwayat pembayaran",
+        "community": "Komunitas",
+        "support": "Dukungan"
       },
       "linkAccount": {
         "title": "Tautkan akun",
-        "codeLabel": "Kode penautan"
+        "codeLabel": "Kode penautan",
+        "description": "Untuk menautkan perangkat baru ke akun Anda, tempel tautan pengikatan pada perangkat tersebut. Anda dapat menyalinnya di bawah ini.",
+        "linkHint": "Untuk menautkan perangkat lain, salin tautan dan tempel di aplikasi lain.",
+        "linkLabel": "Tautan akun",
+        "copyLink": "Salin tautan",
+        "copySuccess": "Tautan disalin",
+        "changeAccount": "Ganti akun",
+        "updatesInMinutes": {
+          "one": "Diperbarui dalam 1 menit",
+          "other": "Diperbarui dalam $n menit"
+        },
+        "connectedDevices": "Perangkat terhubung",
+        "currentDevice": "Perangkat ini",
+        "noDevices": "Tidak ada perangkat terhubung",
+        "removeDevice": "Hapus perangkat",
+        "removeDeviceTitle": "Hapus perangkat",
+        "removeDeviceMessage": "Yakin ingin menghapus \"$name\"?",
+        "deleteAccount": "Ganti akun",
+        "deleteAccountTitle": "Ganti akun",
+        "deleteAccountMessage": "Yakin ingin menghapus akun ini dari perangkat ini? Anda perlu masuk kembali ke aplikasi.",
+        "yes": "Ya",
+        "no": "Tidak"
       },
       "specialServers": {
         "headerLineOne": "SERVER KHUSUS",
@@ -648,6 +688,10 @@
         "boolean": "Boolean",
         "object": "Objek",
         "list": "Daftar"
+      },
+      "cta": {
+        "renew": "Perbarui",
+        "updatePlan": "Ubah paket"
       }
     },
     "logs": {
@@ -688,7 +732,9 @@
           "system": "Default sistem",
           "dark": "Mode gelap",
           "light": "Mode terang",
-          "black": "Mode hitam"
+          "black": "Mode hitam",
+          "graphite": "Grafit",
+          "amoled": "AMOLED"
         },
         "enableAnalytics": "Aktifkan analitik",
         "enableAnalyticsMsg": "Berikan izin untuk mengumpulkan analitik dan mengirim laporan kerusakan untuk meningkatkan aplikasi",
@@ -772,7 +818,9 @@
           "title": "Strategi Balancer",
           "roundRobin": "Round robin",
           "consistentHash": "Consistent hash",
-          "stickySession": "Sticky session"
+          "stickySession": "Sticky session",
+          "description": "Round Robin menggunakan perilaku penyeimbangan sebelumnya dan dapat lebih sering berganti server. Smart Active Auto mempertahankan satu server aktif dan hanya beralih setelah degradasi terkonfirmasi atau kandidat yang jelas lebih baik.",
+          "smartActiveAuto": "Smart Active Auto"
         },
         "blockAds": "Blokir iklan",
         "bypassLan": "Lewati LAN",
@@ -872,6 +920,27 @@
             "clearSelection": "Hapus pilihan",
             "uninstalled": "Dihapus"
           }
+        },
+        "hint": "Aplikasi dan situs yang dipilih akan melewati VPN. Bypass untuk sebagian besar layanan lokal sudah dikonfigurasikan.",
+        "websites": {
+          "title": "Situs web",
+          "addNew": "Tambah situs web",
+          "update": "Edit situs web",
+          "empty": "Belum ada situs web yang ditambahkan",
+          "clearAllSelections": "Hapus semua situs",
+          "clearAllSelectionsMsg": "Semua situs web akan dihapus",
+          "validation": {
+            "invalid": "Masukkan domain atau URL yang valid",
+            "duplicate": "Situs web ini sudah ada dalam daftar"
+          },
+          "modes": {
+            "all": "Semua situs",
+            "proxy": "VPN",
+            "bypass": "Lewati",
+            "allMsg": "VPN untuk semua situs",
+            "proxyMsg": "VPN hanya untuk situs yang dipilih",
+            "bypassMsg": "Lewati VPN untuk situs yang dipilih"
+          }
         }
       },
       "dns": {
@@ -936,7 +1005,8 @@
         "padding": {
           "enable": "Aktifkan padding",
           "size": "Ukuran padding"
-        }
+        },
+        "hint": "Fragmentasi membantu ketika koneksi ditekan atau diblokir secara aktif. Pengaturan yang direkomendasikan telah dikonfigurasi saat diaktifkan."
       },
       "warp": {
         "title": "WARP",
@@ -960,6 +1030,18 @@
           "size": "Ukuran kebisingan",
           "delay": "Penundaan kebisingan"
         }
+      },
+      "groups": {
+        "application": "Aplikasi",
+        "connection": "Koneksi",
+        "appearance": "Tampilan",
+        "startup": "Mulai otomatis dan notifikasi",
+        "feedback": "Notifikasi dan masukan",
+        "behavior": "Perilaku aplikasi",
+        "connectionTest": "Uji koneksi",
+        "traffic": "Aturan lalu lintas",
+        "fragmentation": "Parameter fragmentasi",
+        "noise": "Noise"
       }
     }
   },
@@ -1103,12 +1185,19 @@
       "organization": "Organisasi:",
       "location": "Lokasi:",
       "postalCode": "Kode pos:",
-      "quality": "Kualitas koneksi"
+      "quality": "Kualitas koneksi",
+      "download": "Unduh:",
+      "upload": "Unggah:"
     },
     "windowClosing": {
       "askEachTime": "Tanyakan setiap kali",
       "alertMessage": "Sembunyikan atau keluar dari aplikasi?",
       "remember": "Ingat pilihan saya"
+    },
+    "apiVpnRecovery": {
+      "title": "Layanan tidak tersedia",
+      "msg": "Layanan tidak dapat dijangkau melalui jaringan Anda saat ini. Nyalakan VPN dan coba lagi permintaan secara otomatis?",
+      "connect": "Nyalakan VPN"
     }
   },
   "connection": {

@@ -250,7 +250,8 @@
       "sortOptions": {
         "unsorted": "پیش‌فرض",
         "name": "بر اساس نام",
-        "delay": "بر اساس تأخیر"
+        "delay": "بر اساس تأخیر",
+        "usage": "بر اساس مصرف"
       },
       "ipInfo": {
         "address": "آدرس IP",
@@ -535,6 +536,19 @@
           "ZW": "زیمبابوه",
           "ZZ": "ناحیهٔ نامشخص"
         }
+      },
+      "autoSelectionSettings": "تنظیمات انتخاب خودکار",
+      "autoSelectionSettingsDescription": "سرورهایی را که در انتخاب خودکار شرکت می‌کنند انتخاب کنید. سرورهای مستثنی‌شده همچنان به‌صورت دستی قابل انتخاب هستند.",
+      "autoSelectionServerTypes": "انواع سرور",
+      "autoSelectionCountries": "کشورها",
+      "autoSelectionAtLeastOne": "حداقل یک سرور را برای انتخاب خودکار در دسترس نگه دارید.",
+      "autoSelectionSettingsHint": "در کنار دکمه تست تأخیر، تنظیمات انتخاب خودکار قرار دارد. از آن برای مستثنی کردن انواع سرور یا کشورها استفاده کنید تا VPN هرگز به‌طور خودکار به آن‌ها وصل نشود.",
+      "autoSelectionSettingsHintAction": "متوجه شدم",
+      "ipv6": {
+        "supported": "IPv6 ✓",
+        "unavailable": "IPv6 در دسترس نیست",
+        "notTested": "IPv6 بررسی نشده",
+        "checking": "در حال بررسی IPv6…"
       }
     },
     "profiles": {
@@ -578,11 +592,37 @@
       "menu": {
         "bindAccount": "اتصال حساب",
         "manageProfile": "مدیریت نمایه",
-        "openProfileError": "نمایه باز نشد"
+        "openProfileError": "نمایه باز نشد",
+        "inviteFriend": "دعوت از دوستان",
+        "news": "اخبار",
+        "paymentHistory": "تاریخچه پرداخت",
+        "community": "انجمن",
+        "support": "پشتیبانی"
       },
       "linkAccount": {
         "title": "اتصال حساب",
-        "codeLabel": "کد اتصال"
+        "codeLabel": "کد اتصال",
+        "description": "برای اتصال دستگاه جدید به حساب خود، لینک اتصال را در آن دستگاه وارد کنید. می‌توانید آن را در زیر کپی کنید.",
+        "linkHint": "برای اتصال دستگاه دیگر، لینک را کپی کرده و در برنامه دیگر جای‌گذاری کنید.",
+        "linkLabel": "لینک حساب",
+        "copyLink": "کپی لینک",
+        "copySuccess": "لینک کپی شد",
+        "changeAccount": "تغییر حساب",
+        "updatesInMinutes": {
+          "one": "بروزرسانی تا ۱ دقیقه دیگر",
+          "other": "بروزرسانی تا $n دقیقه دیگر"
+        },
+        "connectedDevices": "دستگاه‌های متصل",
+        "currentDevice": "این دستگاه",
+        "noDevices": "هیچ دستگاه متصلی وجود ندارد",
+        "removeDevice": "حذف دستگاه",
+        "removeDeviceTitle": "حذف دستگاه",
+        "removeDeviceMessage": "آیا از حذف «$name» مطمئن هستید؟",
+        "deleteAccount": "تغییر حساب",
+        "deleteAccountTitle": "تغییر حساب",
+        "deleteAccountMessage": "آیا مطمئن هستید که می‌خواهید این حساب را از این دستگاه حذف کنید؟ باید دوباره وارد برنامه شوید.",
+        "yes": "بله",
+        "no": "خیر"
       },
       "specialServers": {
         "headerLineOne": "سرورهای ویژه",
@@ -649,6 +689,10 @@
         "boolean": "مقدار منطقی",
         "object": "شیء",
         "list": "فهرست"
+      },
+      "cta": {
+        "renew": "تمدید",
+        "updatePlan": "تغییر پلن"
       }
     },
     "logs": {
@@ -689,7 +733,9 @@
           "system": "پیش‌فرض سیستم",
           "dark": "حالت تیره",
           "light": "حالت روشن",
-          "black": "حالت مشکی"
+          "black": "حالت مشکی",
+          "graphite": "گرافیت",
+          "amoled": "AMOLED"
         },
         "enableAnalytics": "فعال‌سازی آمار",
         "enableAnalyticsMsg": "اجازه جمع‌آوری آمار و ارسال گزارش‌های خطا برای بهبود برنامه",
@@ -773,7 +819,9 @@
           "title": "استراتژی Balancer",
           "roundRobin": "Round robin",
           "consistentHash": "Consistent hash",
-          "stickySession": "Sticky session"
+          "stickySession": "Sticky session",
+          "description": "Round Robin از رفتار متعادل‌سازی قبلی استفاده می‌کند و ممکن است سرورها را بیشتر تغییر دهد. Smart Active Auto یک سرور فعال را نگه می‌دارد و فقط پس از افت کیفیت تأیید شده یا وجود گزینه‌ای به‌وضوح بهتر تغییر می‌کند.",
+          "smartActiveAuto": "Smart Active Auto"
         },
         "blockAds": "مسدودسازی تبلیغات",
         "bypassLan": "دور زدن LAN",
@@ -873,6 +921,27 @@
             "clearSelection": "پاک کردن انتخاب‌ها",
             "uninstalled": "نصب نشده"
           }
+        },
+        "hint": "برنامه‌ها و وب‌سایت‌های انتخاب‌شده از VPN عبور نمی‌کنند. دور زدن برای اکثر خدمات داخلی از پیش تنظیم شده است.",
+        "websites": {
+          "title": "وب‌سایت‌ها",
+          "addNew": "افزودن وب‌سایت",
+          "update": "ویرایش وب‌سایت",
+          "empty": "هیچ وب‌سایتی اضافه نشده است",
+          "clearAllSelections": "پاک کردن همه وب‌سایت‌ها",
+          "clearAllSelectionsMsg": "همه وب‌سایت‌ها حذف خواهند شد",
+          "validation": {
+            "invalid": "یک دامنه یا نشانی اینترنتی معتبر وارد کنید",
+            "duplicate": "این وب‌سایت قبلاً در لیست وجود دارد"
+          },
+          "modes": {
+            "all": "همه سایت‌ها",
+            "proxy": "VPN",
+            "bypass": "دور زدن",
+            "allMsg": "VPN برای همه سایت‌ها",
+            "proxyMsg": "VPN فقط برای سایت‌های انتخاب‌شده",
+            "bypassMsg": "دور زدن VPN برای سایت‌های انتخاب‌شده"
+          }
         }
       },
       "dns": {
@@ -937,7 +1006,8 @@
         "padding": {
           "enable": "فعال‌سازی padding",
           "size": "اندازه padding"
-        }
+        },
+        "hint": "فرگمنتیشن زمانی که ارتباط به‌صورت فعال مسدود می‌شود کمک می‌کند. تنظیمات پیشنهادی از پیش اعمال شده‌اند."
       },
       "warp": {
         "title": "WARP",
@@ -961,6 +1031,18 @@
           "size": "اندازه نویز",
           "delay": "تأخیر نویز"
         }
+      },
+      "groups": {
+        "application": "برنامه",
+        "connection": "اتصال",
+        "appearance": "ظاهر",
+        "startup": "راه‌اندازی و اعلان‌ها",
+        "feedback": "اعلان‌ها و بازخورد",
+        "behavior": "رفتار برنامه",
+        "connectionTest": "تست اتصال",
+        "traffic": "قوانین ترافیک",
+        "fragmentation": "پارامترهای فرگمنتیشن",
+        "noise": "نویز"
       }
     }
   },
@@ -1104,12 +1186,19 @@
       "organization": "سازمان:",
       "location": "مکان:",
       "postalCode": "کد پستی:",
-      "quality": "کیفیت اتصال"
+      "quality": "کیفیت اتصال",
+      "download": "دانلود:",
+      "upload": "آپلود:"
     },
     "windowClosing": {
       "askEachTime": "هر بار بپرس",
       "alertMessage": "پنهان کردن یا خروج از برنامه؟",
       "remember": "انتخابم را به خاطر بسپار"
+    },
+    "apiVpnRecovery": {
+      "title": "سرویس در دسترس نیست",
+      "msg": "سرویس از طریق شبکه فعلی شما در دسترس نیست. آیا می‌خواهید VPN روشن شود و درخواست به‌طور خودکار دوباره ارسال گردد؟",
+      "connect": "روشن کردن VPN"
     }
   },
   "connection": {

@@ -249,7 +249,8 @@
       "sortOptions": {
         "unsorted": "Varsayılan",
         "name": "Alfabetik",
-        "delay": "Gecikmeye göre"
+        "delay": "Gecikmeye göre",
+        "usage": "Kullanıma göre"
       },
       "ipInfo": {
         "address": "IP adresi",
@@ -534,6 +535,19 @@
           "ZW": "Zimbabve",
           "ZZ": "Bilinmeyen Bölge"
         }
+      },
+      "autoSelectionSettings": "Otomatik seçim ayarları",
+      "autoSelectionSettingsDescription": "Otomatik seçime hangi sunucuların dahil edileceğini seçin. Hariç tutulan sunucular yine de manuel olarak seçilebilir.",
+      "autoSelectionServerTypes": "Sunucu türleri",
+      "autoSelectionCountries": "Ülkeler",
+      "autoSelectionAtLeastOne": "Otomatik seçim için en az bir sunucuyu kullanılabilir durumda tutun.",
+      "autoSelectionSettingsHint": "Gecikme testi düğmesinin yanında otomatik seçim ayarı bulunur. VPN'in otomatik olarak geçmesini istemediğiniz sunucu türlerini veya ülkeleri hariç tutmak için bunu kullanın.",
+      "autoSelectionSettingsHintAction": "Anladım",
+      "ipv6": {
+        "supported": "IPv6 ✓",
+        "unavailable": "IPv6 kullanılamıyor",
+        "notTested": "IPv6 kontrol edilmedi",
+        "checking": "IPv6 kontrol ediliyor…"
       }
     },
     "profiles": {
@@ -577,11 +591,37 @@
       "menu": {
         "bindAccount": "Hesabı bağla",
         "manageProfile": "Profili yönet",
-        "openProfileError": "Profil açılamadı"
+        "openProfileError": "Profil açılamadı",
+        "inviteFriend": "Arkadaşını davet et",
+        "news": "Haberler",
+        "paymentHistory": "Ödeme geçmişi",
+        "community": "Topluluk",
+        "support": "Destek"
       },
       "linkAccount": {
         "title": "Hesabı bağla",
-        "codeLabel": "Bağlama kodu"
+        "codeLabel": "Bağlama kodu",
+        "description": "Hesabınıza yeni bir cihaz bağlamak için o cihaza bağlantı linkini yapıştırın. Aşağıdan kopyalayabilirsiniz.",
+        "linkHint": "Başka bir cihaz bağlamak için linki kopyalayıp diğer uygulamaya yapıştırın.",
+        "linkLabel": "Hesap linki",
+        "copyLink": "Linki kopyala",
+        "copySuccess": "Link kopyalandı",
+        "changeAccount": "Hesap değiştir",
+        "updatesInMinutes": {
+          "one": "1 dakika içinde güncellenir",
+          "other": "$n dakika içinde güncellenir"
+        },
+        "connectedDevices": "Bağlı cihazlar",
+        "currentDevice": "Bu cihaz",
+        "noDevices": "Bağlı cihaz yok",
+        "removeDevice": "Cihazı kaldır",
+        "removeDeviceTitle": "Cihazı kaldır",
+        "removeDeviceMessage": "\"$name\" cihazını kaldırmak istediğinizden emin misiniz?",
+        "deleteAccount": "Hesap değiştir",
+        "deleteAccountTitle": "Hesap değiştir",
+        "deleteAccountMessage": "Bu hesabı bu cihazdan kaldırmak istediğinizden emin misiniz? Uygulamaya tekrar giriş yapmanız gerekecektir.",
+        "yes": "Evet",
+        "no": "Hayır"
       },
       "specialServers": {
         "headerLineOne": "ÖZEL SUNUCULAR",
@@ -648,6 +688,10 @@
         "boolean": "Mantıksal değer",
         "object": "Nesne",
         "list": "Liste"
+      },
+      "cta": {
+        "renew": "Yenile",
+        "updatePlan": "Planı değiştir"
       }
     },
     "logs": {
@@ -688,7 +732,9 @@
           "system": "Sistem varsayılanı",
           "dark": "Karanlık mod",
           "light": "Açık mod",
-          "black": "Siyah mod"
+          "black": "Siyah mod",
+          "graphite": "Grafit",
+          "amoled": "AMOLED"
         },
         "enableAnalytics": "Analizi etkinleştir",
         "enableAnalyticsMsg": "Uygulamayı iyileştirmek için analiz ve kilitlenme raporları toplanmasına izin verin",
@@ -772,7 +818,9 @@
           "title": "Balancer stratejisi",
           "roundRobin": "Round robin",
           "consistentHash": "Consistent hash",
-          "stickySession": "Sticky session"
+          "stickySession": "Sticky session",
+          "description": "Round Robin önceki dengeleme davranışını kullanır ve sunucuları daha sık değiştirebilir. Smart Active Auto tek bir aktif sunucuyu korur ve yalnızca onaylanmış bozulma veya belirgin şekilde daha iyi bir aday olduğunda geçiş yapar.",
+          "smartActiveAuto": "Smart Active Auto"
         },
         "blockAds": "Reklamları engelle",
         "bypassLan": "LAN'ı atla",
@@ -872,6 +920,27 @@
             "clearSelection": "Seçimi temizle",
             "uninstalled": "Kaldırıldı"
           }
+        },
+        "hint": "Seçilen uygulamalar ve siteler VPN'i atlayacaktır. Çoğu yerel servis için atlama önceden yapılandırılmıştır.",
+        "websites": {
+          "title": "Web siteleri",
+          "addNew": "Web sitesi ekle",
+          "update": "Web sitesini düzenle",
+          "empty": "Eklenen web sitesi yok",
+          "clearAllSelections": "Tüm siteleri temizle",
+          "clearAllSelectionsMsg": "Tüm web siteleri kaldırılacaktır",
+          "validation": {
+            "invalid": "Geçerli bir alan adı veya URL girin",
+            "duplicate": "Bu web sitesi zaten listede var"
+          },
+          "modes": {
+            "all": "Tüm siteler",
+            "proxy": "VPN",
+            "bypass": "Atla",
+            "allMsg": "Tüm siteler için VPN",
+            "proxyMsg": "Yalnızca seçilen siteler için VPN",
+            "bypassMsg": "Seçilen siteler için VPN'i atla"
+          }
         }
       },
       "dns": {
@@ -936,7 +1005,8 @@
         "padding": {
           "enable": "Dolguyu etkinleştir",
           "size": "Dolgu boyutu"
-        }
+        },
+        "hint": "Parçalama, bağlantı aktif olarak engellendiğinde yardımcı olur. Etkinleştirildiğinde önerilen ayarlar önceden yapılandırılmıştır."
       },
       "warp": {
         "title": "WARP",
@@ -960,6 +1030,18 @@
           "size": "Gürültü boyutu",
           "delay": "Gürültü gecikmesi"
         }
+      },
+      "groups": {
+        "application": "Uygulama",
+        "connection": "Bağlantı",
+        "appearance": "Görünüm",
+        "startup": "Başlangıç ve bildirimler",
+        "feedback": "Bildirimler ve geri bildirim",
+        "behavior": "Uygulama davranışı",
+        "connectionTest": "Bağlantı testi",
+        "traffic": "Trafik kuralları",
+        "fragmentation": "Parçalama parametreleri",
+        "noise": "Gürültü"
       }
     }
   },
@@ -1103,12 +1185,19 @@
       "organization": "Kuruluş:",
       "location": "Konum:",
       "postalCode": "Posta kodu:",
-      "quality": "Bağlantı kalitesi"
+      "quality": "Bağlantı kalitesi",
+      "download": "İndirme:",
+      "upload": "Yükleme:"
     },
     "windowClosing": {
       "askEachTime": "Her seferinde sor",
       "alertMessage": "Uygulama gizlensin mi, kapatılsın mı?",
       "remember": "Seçimimi hatırla"
+    },
+    "apiVpnRecovery": {
+      "title": "Hizmet kullanılamıyor",
+      "msg": "Mevcut ağınız üzerinden hizmete ulaşılamadı. VPN'i açıp isteği otomatik olarak yeniden denemek ister misiniz?",
+      "connect": "VPN'i aç"
     }
   },
   "connection": {

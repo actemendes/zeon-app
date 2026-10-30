@@ -250,7 +250,8 @@
       "sortOptions": {
         "unsorted": "Padrão",
         "name": "Alfabeticamente",
-        "delay": "Por latência"
+        "delay": "Por latência",
+        "usage": "Por uso"
       },
       "ipInfo": {
         "address": "Endereço de IP",
@@ -535,6 +536,19 @@
           "ZW": "Zimbábue",
           "ZZ": "Região desconhecida"
         }
+      },
+      "autoSelectionSettings": "Configurações de seleção automática",
+      "autoSelectionSettingsDescription": "Escolha quais servidores participam da seleção automática. Servidores excluídos ainda podem ser selecionados manualmente.",
+      "autoSelectionServerTypes": "Tipos de servidor",
+      "autoSelectionCountries": "Países",
+      "autoSelectionAtLeastOne": "Mantenha ao menos um servidor disponível para seleção automática.",
+      "autoSelectionSettingsHint": "Ao lado do botão de teste de latência está a configuração de seleção automática. Use-a para excluir tipos de servidor ou países para que a VPN nunca alterne para eles automaticamente.",
+      "autoSelectionSettingsHintAction": "Entendi",
+      "ipv6": {
+        "supported": "IPv6 ✓",
+        "unavailable": "IPv6 indisponível",
+        "notTested": "IPv6 não verificado",
+        "checking": "Verificando IPv6…"
       }
     },
     "profiles": {
@@ -578,11 +592,37 @@
       "menu": {
         "bindAccount": "Vincular conta",
         "manageProfile": "Gerenciar perfil",
-        "openProfileError": "Não foi possível abrir o perfil"
+        "openProfileError": "Não foi possível abrir o perfil",
+        "inviteFriend": "Convidar um amigo",
+        "news": "Notícias",
+        "paymentHistory": "Histórico de pagamentos",
+        "community": "Comunidade",
+        "support": "Suporte"
       },
       "linkAccount": {
         "title": "Vincular conta",
-        "codeLabel": "Código de vinculação"
+        "codeLabel": "Código de vinculação",
+        "description": "Para vincular um novo dispositivo à sua conta, cole o link de vinculação nesse dispositivo. Você pode copiá-lo abaixo.",
+        "linkHint": "Para vincular outro dispositivo, copie o link e cole-o no outro aplicativo.",
+        "linkLabel": "Link da conta",
+        "copyLink": "Copiar link",
+        "copySuccess": "Link copiado",
+        "changeAccount": "Trocar conta",
+        "updatesInMinutes": {
+          "one": "Atualiza em 1 minuto",
+          "other": "Atualiza em $n minutos"
+        },
+        "connectedDevices": "Dispositivos conectados",
+        "currentDevice": "Este dispositivo",
+        "noDevices": "Nenhum dispositivo conectado",
+        "removeDevice": "Remover dispositivo",
+        "removeDeviceTitle": "Remover dispositivo",
+        "removeDeviceMessage": "Tem certeza de que deseja remover \"$name\"?",
+        "deleteAccount": "Trocar conta",
+        "deleteAccountTitle": "Trocar conta",
+        "deleteAccountMessage": "Tem certeza de que deseja remover esta conta deste dispositivo? Você precisará entrar no aplicativo novamente.",
+        "yes": "Sim",
+        "no": "Não"
       },
       "specialServers": {
         "headerLineOne": "SERVIDORES ESPECIAIS",
@@ -649,6 +689,10 @@
         "boolean": "Booleano",
         "object": "Objeto",
         "list": "Lista"
+      },
+      "cta": {
+        "renew": "Renovar",
+        "updatePlan": "Alterar plano"
       }
     },
     "logs": {
@@ -689,7 +733,9 @@
           "system": "Padrão do sistema",
           "dark": "Modo escuro",
           "light": "Modo claro",
-          "black": "Modo preto"
+          "black": "Modo preto",
+          "graphite": "Grafite",
+          "amoled": "AMOLED"
         },
         "enableAnalytics": "Ativar análise de dados",
         "enableAnalyticsMsg": "Permitir a coleta de dados de análise e relatórios de falhas para melhorar o aplicativo",
@@ -773,7 +819,9 @@
           "title": "Estratégia de Balancer",
           "roundRobin": "Round robin",
           "consistentHash": "Consistent hash",
-          "stickySession": "Sticky session"
+          "stickySession": "Sticky session",
+          "description": "O Round Robin usa o comportamento de balanceamento anterior e pode alternar servidores com mais frequência. O Smart Active Auto mantém um servidor ativo e só alterna após degradação confirmada ou candidato nitidamente melhor.",
+          "smartActiveAuto": "Smart Active Auto"
         },
         "blockAds": "Bloquear anúncios",
         "bypassLan": "Ignorar LAN",
@@ -873,6 +921,27 @@
             "clearSelection": "Limpar seleção",
             "uninstalled": "Desinstalado"
           }
+        },
+        "hint": "Os aplicativos e sites selecionados ignorarão a VPN. A exceção para a maioria dos serviços locais já está pré-configurada.",
+        "websites": {
+          "title": "Sites",
+          "addNew": "Adicionar site",
+          "update": "Editar site",
+          "empty": "Nenhum site adicionado",
+          "clearAllSelections": "Limpar todos os sites",
+          "clearAllSelectionsMsg": "Todos os sites serão removidos",
+          "validation": {
+            "invalid": "Insira um domínio ou URL válido",
+            "duplicate": "Este site já está na lista"
+          },
+          "modes": {
+            "all": "Todos os sites",
+            "proxy": "VPN",
+            "bypass": "Ignorar",
+            "allMsg": "VPN para todos os sites",
+            "proxyMsg": "VPN apenas para os sites selecionados",
+            "bypassMsg": "Ignorar VPN para os sites selecionados"
+          }
         }
       },
       "dns": {
@@ -937,7 +1006,8 @@
         "padding": {
           "enable": "Ativar preenchimento",
           "size": "Tamanho do preenchimento"
-        }
+        },
+        "hint": "A fragmentação ajuda quando a conexão está sendo ativamente bloqueada. Parâmetros recomendados já estão pré-configurados ao ativá-la."
       },
       "warp": {
         "title": "WARP",
@@ -961,6 +1031,18 @@
           "size": "Tamanho do ruído",
           "delay": "Atraso do ruído"
         }
+      },
+      "groups": {
+        "application": "Aplicativo",
+        "connection": "Conexão",
+        "appearance": "Aparência",
+        "startup": "Inicialização e notificações",
+        "feedback": "Notificações e feedback",
+        "behavior": "Comportamento do aplicativo",
+        "connectionTest": "Teste de conexão",
+        "traffic": "Regras de tráfego",
+        "fragmentation": "Parâmetros de fragmentação",
+        "noise": "Ruído"
       }
     }
   },
@@ -1104,12 +1186,19 @@
       "organization": "Organização:",
       "location": "Localização:",
       "postalCode": "Código postal:",
-      "quality": "Qualidade da conexão"
+      "quality": "Qualidade da conexão",
+      "download": "Download:",
+      "upload": "Upload:"
     },
     "windowClosing": {
       "askEachTime": "Perguntar sempre",
       "alertMessage": "Ocultar ou sair do aplicativo?",
       "remember": "Lembrar minha escolha"
+    },
+    "apiVpnRecovery": {
+      "title": "Serviço indisponível",
+      "msg": "Não foi possível acessar o serviço na sua rede atual. Deseja ligar a VPN e tentar novamente de forma automática?",
+      "connect": "Ligar VPN"
     }
   },
   "connection": {

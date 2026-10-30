@@ -1201,7 +1201,9 @@
       "organization": "Организация:",
       "location": "Местоположение:",
       "postalCode": "Почтовый индекс:",
-      "quality": "Качество соединения"
+      "quality": "Качество соединения",
+      "download": "Загрузка:",
+      "upload": "Отдача:"
     },
     "windowClosing": {
       "askEachTime": "Спрашивать каждый раз",

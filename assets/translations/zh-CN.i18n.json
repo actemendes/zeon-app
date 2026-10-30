@@ -249,7 +249,8 @@
       "sortOptions": {
         "unsorted": "默认",
         "name": "按名称",
-        "delay": "按延迟"
+        "delay": "按延迟",
+        "usage": "按使用量"
       },
       "ipInfo": {
         "address": "IP 地址",
@@ -534,6 +535,19 @@
           "ZW": "津巴布韦",
           "ZZ": "未知地区"
         }
+      },
+      "autoSelectionSettings": "自动选择设置",
+      "autoSelectionSettingsDescription": "选择参与自动选择的服务器。排除的服务器仍可手动选择。",
+      "autoSelectionServerTypes": "服务器类型",
+      "autoSelectionCountries": "国家与地区",
+      "autoSelectionAtLeastOne": "请至少保留一个可用服务器供自动选择使用。",
+      "autoSelectionSettingsHint": "延迟测试按钮旁为自动选择设置。使用它排除服务器类型或国家/地区，VPN 将不会自动切换到它们。",
+      "autoSelectionSettingsHintAction": "知道了",
+      "ipv6": {
+        "supported": "IPv6 ✓",
+        "unavailable": "IPv6 不可用",
+        "notTested": "未检测 IPv6",
+        "checking": "正在检测 IPv6…"
       }
     },
     "profiles": {
@@ -577,11 +591,36 @@
       "menu": {
         "bindAccount": "绑定账号",
         "manageProfile": "管理个人资料",
-        "openProfileError": "无法打开个人资料"
+        "openProfileError": "无法打开个人资料",
+        "inviteFriend": "邀请好友",
+        "news": "最新消息",
+        "paymentHistory": "支付记录",
+        "community": "社区",
+        "support": "技术支持"
       },
       "linkAccount": {
         "title": "绑定账号",
-        "codeLabel": "绑定代码"
+        "codeLabel": "绑定代码",
+        "description": "要将新设备绑定到您的账号，请在该设备上粘贴绑定链接。您可以在下方复制该链接。",
+        "linkHint": "要绑定另一台设备，请复制链接并在另一个应用中粘贴。",
+        "linkLabel": "账号链接",
+        "copyLink": "复制链接",
+        "copySuccess": "链接已复制",
+        "changeAccount": "切换账号",
+        "updatesInMinutes": {
+          "other": "$n 分钟内更新"
+        },
+        "connectedDevices": "已连接设备",
+        "currentDevice": "当前设备",
+        "noDevices": "暂无已连接设备",
+        "removeDevice": "移除设备",
+        "removeDeviceTitle": "移除设备",
+        "removeDeviceMessage": "确定要移除“$name”吗？",
+        "deleteAccount": "切换账号",
+        "deleteAccountTitle": "切换账号",
+        "deleteAccountMessage": "确定要从这台设备移除此账号吗？您需要重新登录应用。",
+        "yes": "确定",
+        "no": "取消"
       },
       "specialServers": {
         "headerLineOne": "专属服务器",
@@ -648,6 +687,10 @@
         "boolean": "布尔值",
         "object": "对象",
         "list": "列表"
+      },
+      "cta": {
+        "renew": "续费",
+        "updatePlan": "变更套餐"
       }
     },
     "logs": {
@@ -688,7 +731,9 @@
           "system": "跟随系统",
           "dark": "深色模式",
           "light": "浅色模式",
-          "black": "纯黑模式"
+          "black": "纯黑模式",
+          "graphite": "石墨黑",
+          "amoled": "AMOLED"
         },
         "enableAnalytics": "启用分析",
         "enableAnalyticsMsg": "允许收集分析数据和发送崩溃报告以改进应用",
@@ -772,7 +817,9 @@
           "title": "Balancer 策略",
           "roundRobin": "Round robin",
           "consistentHash": "Consistent hash",
-          "stickySession": "Sticky session"
+          "stickySession": "Sticky session",
+          "description": "Round Robin 使用之前的轮询均衡方式，可能会更频繁地更换服务器。Smart Active Auto 保持一个活跃服务器，仅在确认性能下降或有显著更优的候选服务器时才切换。",
+          "smartActiveAuto": "Smart Active Auto"
         },
         "blockAds": "拦截广告",
         "bypassLan": "绕过局域网",
@@ -872,6 +919,27 @@
             "clearSelection": "清除选择",
             "uninstalled": "已卸载"
           }
+        },
+        "hint": "所选应用和网站将绕过 VPN。针对大多数本地服务的绕过规则已预先配置。",
+        "websites": {
+          "title": "网站",
+          "addNew": "添加网站",
+          "update": "编辑网站",
+          "empty": "尚未添加网站",
+          "clearAllSelections": "清除所有网站",
+          "clearAllSelectionsMsg": "所有网站将被移除",
+          "validation": {
+            "invalid": "请输入有效的域名或 URL",
+            "duplicate": "该网站已在列表中"
+          },
+          "modes": {
+            "all": "所有网站",
+            "proxy": "VPN",
+            "bypass": "绕过",
+            "allMsg": "所有网站走 VPN",
+            "proxyMsg": "仅所选网站走 VPN",
+            "bypassMsg": "所选网站绕过 VPN"
+          }
         }
       },
       "dns": {
@@ -936,7 +1004,8 @@
         "padding": {
           "enable": "启用填充",
           "size": "填充大小"
-        }
+        },
+        "hint": "当连接被主动干扰时，分片功能会有所帮助。启用时已预先配置推荐参数。"
       },
       "warp": {
         "title": "WARP",
@@ -960,6 +1029,18 @@
           "size": "噪声大小",
           "delay": "噪声延迟"
         }
+      },
+      "groups": {
+        "application": "应用程序",
+        "connection": "连接",
+        "appearance": "外观",
+        "startup": "启动与通知",
+        "feedback": "通知与反馈",
+        "behavior": "应用行为",
+        "connectionTest": "连接测试",
+        "traffic": "流量规则",
+        "fragmentation": "分片参数",
+        "noise": "混淆噪声"
       }
     }
   },
@@ -1103,12 +1184,19 @@
       "organization": "组织：",
       "location": "位置：",
       "postalCode": "邮政编码：",
-      "quality": "连接质量"
+      "quality": "连接质量",
+      "download": "下载：",
+      "upload": "上传："
     },
     "windowClosing": {
       "askEachTime": "每次询问",
       "alertMessage": "隐藏还是退出应用程序？",
       "remember": "记住我的选择"
+    },
+    "apiVpnRecovery": {
+      "title": "服务不可用",
+      "msg": "无法通过您当前的网络连接到服务。是否开启 VPN 并自动重试请求？",
+      "connect": "开启 VPN"
     }
   },
   "connection": {

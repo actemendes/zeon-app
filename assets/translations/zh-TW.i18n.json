@@ -249,7 +249,8 @@
       "sortOptions": {
         "unsorted": "預設",
         "name": "按名稱",
-        "delay": "按延遲"
+        "delay": "按延遲",
+        "usage": "依使用量"
       },
       "ipInfo": {
         "address": "IP 位址",
@@ -534,6 +535,19 @@
           "ZW": "辛巴威",
           "ZZ": "未知區域"
         }
+      },
+      "autoSelectionSettings": "自動選擇設定",
+      "autoSelectionSettingsDescription": "選擇參與自動選擇的伺服器。排除的伺服器仍可手動選擇。",
+      "autoSelectionServerTypes": "伺服器類型",
+      "autoSelectionCountries": "國家與地區",
+      "autoSelectionAtLeastOne": "請至少保留一個可用伺服器供自動選擇使用。",
+      "autoSelectionSettingsHint": "延遲測試按鈕旁為自動選擇設定。使用它排除伺服器類型或國家/地區，VPN 將不會自動切換至它們。",
+      "autoSelectionSettingsHintAction": "知道了",
+      "ipv6": {
+        "supported": "IPv6 ✓",
+        "unavailable": "IPv6 不可用",
+        "notTested": "未檢查 IPv6",
+        "checking": "正在檢查 IPv6…"
       }
     },
     "profiles": {
@@ -577,11 +591,36 @@
       "menu": {
         "bindAccount": "綁定帳號",
         "manageProfile": "管理個人資料",
-        "openProfileError": "無法開啟個人資料"
+        "openProfileError": "無法開啟個人資料",
+        "inviteFriend": "邀請好友",
+        "news": "最新消息",
+        "paymentHistory": "付款紀錄",
+        "community": "社群",
+        "support": "技術支援"
       },
       "linkAccount": {
         "title": "綁定帳號",
-        "codeLabel": "綁定代碼"
+        "codeLabel": "綁定代碼",
+        "description": "若要將新裝置綁定至您的帳號，請在該裝置上貼上綁定連結。您可以在下方複製該連結。",
+        "linkHint": "若要綁定另一台裝置，請複製連結並在另一個應用程式中貼上。",
+        "linkLabel": "帳號連結",
+        "copyLink": "複製連結",
+        "copySuccess": "連結已複製",
+        "changeAccount": "切換帳號",
+        "updatesInMinutes": {
+          "other": "$n 分鐘內更新"
+        },
+        "connectedDevices": "已連接裝置",
+        "currentDevice": "此裝置",
+        "noDevices": "尚無已連接裝置",
+        "removeDevice": "移除裝置",
+        "removeDeviceTitle": "移除裝置",
+        "removeDeviceMessage": "確定要移除「$name」嗎？",
+        "deleteAccount": "切換帳號",
+        "deleteAccountTitle": "切換帳號",
+        "deleteAccountMessage": "確定要從此裝置移除此帳號嗎？您需要重新登入應用程式。",
+        "yes": "確定",
+        "no": "取消"
       },
       "specialServers": {
         "headerLineOne": "專屬伺服器",
@@ -648,6 +687,10 @@
         "boolean": "布林值",
         "object": "物件",
         "list": "清單"
+      },
+      "cta": {
+        "renew": "續費",
+        "updatePlan": "變更方案"
       }
     },
     "logs": {
@@ -688,7 +731,9 @@
           "system": "跟隨系統",
           "dark": "深色模式",
           "light": "淺色模式",
-          "black": "純黑模式"
+          "black": "純黑模式",
+          "graphite": "石墨黑",
+          "amoled": "AMOLED"
         },
         "enableAnalytics": "啟用分析",
         "enableAnalyticsMsg": "允許收集分析資料和傳送崩潰報告以改進應用程式",
@@ -772,7 +817,9 @@
           "title": "Balancer 策略",
           "roundRobin": "Round robin",
           "consistentHash": "Consistent hash",
-          "stickySession": "Sticky session"
+          "stickySession": "Sticky session",
+          "description": "Round Robin 使用先前的輪詢平衡方式，可能會更頻繁地更換伺服器。Smart Active Auto 維持單一活躍伺服器，僅在確認連線品質下降或有明顯更佳的候選伺服器時才切換。",
+          "smartActiveAuto": "Smart Active Auto"
         },
         "blockAds": "攔截廣告",
         "bypassLan": "繞過區域網路",
@@ -872,6 +919,27 @@
             "clearSelection": "清除選擇",
             "uninstalled": "已解除安裝"
           }
+        },
+        "hint": "選取的應用程式與網站將繞過 VPN。針對大部分本地服務的繞過規則已預先設定。",
+        "websites": {
+          "title": "網站",
+          "addNew": "新增網站",
+          "update": "編輯網站",
+          "empty": "尚未新增網站",
+          "clearAllSelections": "清除所有網站",
+          "clearAllSelectionsMsg": "所有網站將被移除",
+          "validation": {
+            "invalid": "請輸入有效的網域名稱或 URL",
+            "duplicate": "此網站已在清單中"
+          },
+          "modes": {
+            "all": "所有網站",
+            "proxy": "VPN",
+            "bypass": "繞過",
+            "allMsg": "所有網站走 VPN",
+            "proxyMsg": "僅所選網站走 VPN",
+            "bypassMsg": "所選網站繞過 VPN"
+          }
         }
       },
       "dns": {
@@ -936,7 +1004,8 @@
         "padding": {
           "enable": "啟用填充",
           "size": "填充大小"
-        }
+        },
+        "hint": "當連線受到主動干擾時，分段功能將有所幫助。啟用時已預先設定建議參數。"
       },
       "warp": {
         "title": "WARP",
@@ -960,6 +1029,18 @@
           "size": "噪音大小",
           "delay": "噪音延遲"
         }
+      },
+      "groups": {
+        "application": "應用程式",
+        "connection": "連線",
+        "appearance": "外觀",
+        "startup": "啟動與通知",
+        "feedback": "通知與意見反應",
+        "behavior": "應用程式行為",
+        "connectionTest": "連線測試",
+        "traffic": "流量規則",
+        "fragmentation": "分段參數",
+        "noise": "干擾雜訊"
       }
     }
   },
@@ -1103,12 +1184,19 @@
       "organization": "組織：",
       "location": "位置：",
       "postalCode": "郵遞區號：",
-      "quality": "連線品質"
+      "quality": "連線品質",
+      "download": "下載：",
+      "upload": "上傳："
     },
     "windowClosing": {
       "askEachTime": "每次詢問",
       "alertMessage": "隱藏還是退出應用程式？",
       "remember": "記住我的選擇"
+    },
+    "apiVpnRecovery": {
+      "title": "服務無法使用",
+      "msg": "無法透過您目前的網路連線至服務。是否開啟 VPN 並自動重試要求？",
+      "connect": "開啟 VPN"
     }
   },
   "connection": {

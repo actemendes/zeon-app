@@ -260,7 +260,8 @@
       "sortOptions": {
         "unsorted": "الافتراضي",
         "name": "أبجديًا",
-        "delay": "حسب التأخير"
+        "delay": "حسب التأخير",
+        "usage": "حسب الاستخدام"
       },
       "ipInfo": {
         "address": "عنوان IP",
@@ -545,6 +546,19 @@
           "ZW": "زيمبابوي",
           "ZZ": "منطقة غير معروفة"
         }
+      },
+      "autoSelectionSettings": "إعدادات الاختيار التلقائي",
+      "autoSelectionSettingsDescription": "اختر الخوادم التي تشارك في الاختيار التلقائي. لا يزال بإمكانك اختيار الخوادم المستبعدة يدويًا.",
+      "autoSelectionServerTypes": "أنواع الخوادم",
+      "autoSelectionCountries": "الدول",
+      "autoSelectionAtLeastOne": "احتفظ بخادم واحد على الأقل متاح للاختيار التلقائي.",
+      "autoSelectionSettingsHint": "بجوار زر اختبار زمن الاستجابة يوجد إعداد الاختيار التلقائي. استخدمه لاستبعاد أنواع خوادم أو دول حتى لا ينتقل VPN إليها تلقائيًا.",
+      "autoSelectionSettingsHintAction": "فهمت",
+      "ipv6": {
+        "supported": "IPv6 ✓",
+        "unavailable": "IPv6 غير متوفر",
+        "notTested": "لم يتم فحص IPv6",
+        "checking": "جارٍ فحص IPv6…"
       }
     },
     "profiles": {
@@ -588,11 +602,41 @@
       "menu": {
         "bindAccount": "ربط الحساب",
         "manageProfile": "إدارة الملف الشخصي",
-        "openProfileError": "تعذر فتح الملف الشخصي"
+        "openProfileError": "تعذر فتح الملف الشخصي",
+        "inviteFriend": "دعوة صديق",
+        "news": "الأخبار",
+        "paymentHistory": "سجل الدفع",
+        "community": "المجتمع",
+        "support": "الدعم"
       },
       "linkAccount": {
         "title": "ربط الحساب",
-        "codeLabel": "رمز الربط"
+        "codeLabel": "رمز الربط",
+        "description": "لربط جهاز جديد بحسابك، الصق رابط الربط على ذلك الجهاز. يمكنك نسخه أدناه.",
+        "linkHint": "لربط جهاز آخر، انسخ الرابط والصقه في التطبيق الآخر.",
+        "linkLabel": "رابط الحساب",
+        "copyLink": "نسخ الرابط",
+        "copySuccess": "تم نسخ الرابط",
+        "changeAccount": "تبديل الحساب",
+        "updatesInMinutes": {
+          "zero": "",
+          "one": "التحديث خلال دقيقة واحدة",
+          "two": "التحديث خلال دقيقتين",
+          "few": "التحديث خلال $n دقائق",
+          "many": "التحديث خلال $n دقيقة",
+          "other": "التحديث خلال $n دقيقة"
+        },
+        "connectedDevices": "الأجهزة المتصلة",
+        "currentDevice": "هذا الجهاز",
+        "noDevices": "لا توجد أجهزة متصلة",
+        "removeDevice": "إزالة الجهاز",
+        "removeDeviceTitle": "إزالة الجهاز",
+        "removeDeviceMessage": "هل أنت متأكد من رغبتك في إزالة \"$name\"؟",
+        "deleteAccount": "تبديل الحساب",
+        "deleteAccountTitle": "تبديل الحساب",
+        "deleteAccountMessage": "هل أنت متأكد من رغبتك في إزالة هذا الحساب من هذا الجهاز؟ ستحتاج إلى تسجيل الدخول إلى التطبيق مرة أخرى.",
+        "yes": "نعم",
+        "no": "لا"
       },
       "specialServers": {
         "headerLineOne": "خوادم خاصة",
@@ -663,6 +707,10 @@
         "boolean": "قيمة منطقية",
         "object": "كائن",
         "list": "قائمة"
+      },
+      "cta": {
+        "renew": "تجديد",
+        "updatePlan": "تغيير الخطة"
       }
     },
     "logs": {
@@ -703,7 +751,9 @@
           "system": "سمة النظام الافتراضية",
           "dark": "الوضع الداكن",
           "light": "الوضع الفاتح",
-          "black": "الوضع الأسود"
+          "black": "الوضع الأسود",
+          "graphite": "جرافيت",
+          "amoled": "AMOLED"
         },
         "enableAnalytics": "تفعيل التحليلات",
         "enableAnalyticsMsg": "السماح بجمع بيانات التحليل وتقارير الأعطال لتحسين التطبيق",
@@ -787,7 +837,9 @@
           "title": "استراتيجية Balancer",
           "roundRobin": "Round robin",
           "consistentHash": "Consistent hash",
-          "stickySession": "Sticky session"
+          "stickySession": "Sticky session",
+          "description": "تستخدم طريقة التوزيع الدوري السلوك السابق وقد تبدل الخوادم بصورة متكررة. بينما يحافظ Smart Active Auto على خادم نشط واحد ولا ينتقل إلا عند تأكد تدهور الاتصال أو وجود خادم أفضل بوضوح.",
+          "smartActiveAuto": "Smart Active Auto"
         },
         "blockAds": "حظر الإعلانات",
         "bypassLan": "تجاوز الشبكة المحلية",
@@ -887,6 +939,27 @@
             "clearSelection": "مسح التحديد",
             "uninstalled": "غير مثبت"
           }
+        },
+        "hint": "ستتجاوز التطبيقات والمواقع المحددة الـ VPN. تم ضبط التجاوز مسبقًا لمعظم الخدمات المحلية.",
+        "websites": {
+          "title": "المواقع",
+          "addNew": "إضافة موقع",
+          "update": "تعديل الموقع",
+          "empty": "لم تتم إضافة أي مواقع",
+          "clearAllSelections": "مسح جميع المواقع",
+          "clearAllSelectionsMsg": "ستتم إزالة جميع المواقع",
+          "validation": {
+            "invalid": "أدخل نطاقًا أو عنوان URL صالحًا",
+            "duplicate": "هذا الموقع موجود بالفعل في القائمة"
+          },
+          "modes": {
+            "all": "كل المواقع",
+            "proxy": "VPN",
+            "bypass": "تجاوز",
+            "allMsg": "VPN لجميع المواقع",
+            "proxyMsg": "VPN فقط للمواقع المحددة",
+            "bypassMsg": "تجاوز الـ VPN للمواقع المحددة"
+          }
         }
       },
       "dns": {
@@ -951,7 +1024,8 @@
         "padding": {
           "enable": "تفعيل padding",
           "size": "حجم padding"
-        }
+        },
+        "hint": "تساعد التجزئة عندما يكون الاتصال خاضعًا لحجب نشط. تم تكوين الإعدادات الموصى بها مسبقًا عند تفعيلها."
       },
       "warp": {
         "title": "WARP",
@@ -975,6 +1049,18 @@
           "size": "حجم الضوضاء",
           "delay": "تأخير الضوضاء"
         }
+      },
+      "groups": {
+        "application": "التطبيق",
+        "connection": "الاتصال",
+        "appearance": "المظهر",
+        "startup": "بدء التشغيل والإشعارات",
+        "feedback": "الإشعارات والملاحظات",
+        "behavior": "سلوك التطبيق",
+        "connectionTest": "اختبار الاتصال",
+        "traffic": "قواعد حركة المرور",
+        "fragmentation": "معلمات التجزئة",
+        "noise": "التشويش"
       }
     }
   },
@@ -1118,12 +1204,19 @@
       "organization": "المُنظمة:",
       "location": "الموقع:",
       "postalCode": "الرمز البريدي:",
-      "quality": "جودة الاتصال"
+      "quality": "جودة الاتصال",
+      "download": "التنزيل:",
+      "upload": "الرفع:"
     },
     "windowClosing": {
       "askEachTime": "السؤال كل مرة",
       "alertMessage": "هل تريد إخفاء التطبيق أم الخروج منه؟",
       "remember": "تذكر خياري"
+    },
+    "apiVpnRecovery": {
+      "title": "الخدمة غير متوفرة",
+      "msg": "تعذر الوصول إلى الخدمة عبر شبكتك الحالية. هل ترغب في تشغيل الـ VPN وإعادة محاولة الطلب تلقائيًا؟",
+      "connect": "تشغيل VPN"
     }
   },
   "connection": {
