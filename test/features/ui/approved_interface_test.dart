@@ -31,6 +31,7 @@ import 'package:zeon/features/connection/notifier/connection_notifier.dart';
 import 'package:zeon/features/home/model/main_vpn_button_state.dart';
 import 'package:zeon/features/home/notifier/home_connection_state_provider.dart';
 import 'package:zeon/features/home/widget/home_page.dart';
+import 'package:zeon/features/settings/notifier/recent_settings_notifier.dart';
 import 'package:zeon/features/home_tips/home_tip_controller.dart';
 import 'package:zeon/features/home_tips/home_tip_provider.dart';
 import 'package:zeon/features/profile/model/profile_entity.dart';
@@ -106,7 +107,7 @@ void main() {
             expect(panel.top - face.bottom, closeTo(16, 1));
           }
           if (size.width >= 600) {
-            expect(find.byKey(const ValueKey('home_quick_settings')), findsOneWidget);
+            expect(find.byKey(const ValueKey('home_recent_settings')), findsNothing);
           }
         }
         await capture(tester, '$device-$name');
@@ -131,6 +132,32 @@ void main() {
       await capture(tester, 'landscape-${size.width.toInt()}');
     });
   }
+  testWidgets('desktop home reveals recent settings button when setting modified', (tester) async {
+    final container = await pumpPage(
+      tester,
+      const HomePage(),
+      size: const Size(1000, 800),
+    );
+    expect(find.byKey(const ValueKey('home_recent_settings')), findsNothing);
+
+    container.read(recentSettingsNotifierProvider.notifier).record(RecentSettingsSection.routing);
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(const ValueKey('home_recent_settings')), findsOneWidget);
+    expect(find.byIcon(Icons.route_rounded), findsOneWidget);
+
+    container.read(recentSettingsNotifierProvider.notifier).record(RecentSettingsSection.tlsTricks);
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(const ValueKey('home_recent_settings')), findsOneWidget);
+    expect(find.byIcon(Icons.content_cut_rounded), findsOneWidget);
+
+    container.read(recentSettingsNotifierProvider.notifier).clear();
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(const ValueKey('home_recent_settings')), findsNothing);
+  });
+
   for (final (width, scale) in [(393.0, 1.0), (393.0, 2.0), (768.0, 1.0), (1000.0, 1.0)]) {
     testWidgets('home caption follows name wrapping at width $width scale $scale', (tester) async {
       final container = await pumpPage(tester, const HomePage(), size: Size(width, 852), scale: scale);

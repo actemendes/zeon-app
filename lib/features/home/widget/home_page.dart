@@ -21,7 +21,9 @@ import 'package:zeon/features/profile/notifier/profile_notifier.dart';
 import 'package:zeon/features/proxy/active/active_proxy_card.dart';
 import 'package:zeon/features/proxy/active/active_proxy_delay_indicator.dart';
 import 'package:zeon/features/proxy/active/active_proxy_notifier.dart';
+import 'package:go_router/go_router.dart';
 import 'package:zeon/features/settings/data/config_option_repository.dart';
+import 'package:zeon/features/settings/notifier/recent_settings_notifier.dart';
 import 'package:zeon/singbox/model/singbox_config_enum.dart';
 import 'package:zeon/utils/platform_utils.dart';
 
@@ -32,6 +34,7 @@ class HomePage extends HookConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final theme = Theme.of(context);
     final tip = ref.watch(homeTipProvider);
+    final recentSetting = ref.watch(recentSettingsNotifierProvider);
     useEffect(() {
       Future.microtask(() => ref.read(homeTipProvider.notifier).refresh());
       return null;
@@ -117,18 +120,18 @@ class HomePage extends HookConsumerWidget {
                             ),
                           ),
                         ],
-                        if (!breakpoint.isMobile()) ...[
+                        if (!breakpoint.isMobile() && recentSetting != null) ...[
                           const SizedBox(width: 12),
                           IconButton(
-                            key: const ValueKey('home_quick_settings'),
-                            tooltip: t.pages.home.quickSettings,
+                            key: const ValueKey('home_recent_settings'),
+                            tooltip: recentSetting.title(t),
                             style: IconButton.styleFrom(
                               backgroundColor: theme.colorScheme.surface,
                               fixedSize: const Size(48, 48),
                               shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
                             ),
-                            onPressed: () => ref.read(bottomSheetsNotifierProvider.notifier).showQuickSettings(),
-                            icon: Icon(Icons.vpn_key_rounded, size: 22, color: theme.colorScheme.onSurfaceVariant),
+                            onPressed: () => context.goNamed(recentSetting.routeName),
+                            icon: Icon(recentSetting.icon, size: 22, color: theme.colorScheme.onSurfaceVariant),
                           ),
                         ],
                         const SizedBox(width: 12),
