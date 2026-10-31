@@ -56,6 +56,20 @@ void main() {
     expect(groups.singleWhere((group) => group.id == 'kind:fast').tags, {'ru-fast', 'de-fast'});
   });
 
+  test('groups leaves by backend kind when tags contain emojis and numbers', () {
+    final group = OutboundGroup(
+      tag: 'select',
+      selected: 'balance',
+      items: [
+        OutboundInfo(tag: 'unknown-bypass', tagDisplay: '🏳️Неизвестно | СВЯЗЬ📱 3', type: 'proxy'),
+        OutboundInfo(tag: 'de-fast-2', tagDisplay: '🇩🇪 Германия | БЫСТРЫЙ⚡ 2', type: 'proxy'),
+      ],
+    );
+    final groups = buildAutoSelectionGroups(group.items, TranslationsRu());
+    expect(groups.singleWhere((g) => g.id == 'kind:bypass').tags, {'unknown-bypass'});
+    expect(groups.singleWhere((g) => g.id == 'kind:fast').tags, {'de-fast-2'});
+  });
+
   test('intersecting exclusions form a union and can be enabled again', () {
     final fixture = _fixture();
     final groups = buildAutoSelectionGroups(fixture.items, TranslationsRu());

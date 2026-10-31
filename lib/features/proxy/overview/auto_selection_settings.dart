@@ -11,7 +11,7 @@ import 'package:zeon/gen/translations.g.dart';
 import 'package:zeon/zeoncore/generated/v2/hcore/hcore.pb.dart';
 
 final _serverKindPattern = RegExp(
-  r'(\|\s*)(БЫСТРЫЙ|СВЯЗЬ)(?=\s*(?:[⚡📱]\uFE0F?)?\s*(?:\||$))',
+  r'(\|\s*)(БЫСТРЫЙ|СВЯЗЬ)(?=\s*(?:[⚡📱]\uFE0F?)?\s*(?:#?\s*\d+)?\s*(?:\||$))',
   caseSensitive: false,
   unicode: true,
 );

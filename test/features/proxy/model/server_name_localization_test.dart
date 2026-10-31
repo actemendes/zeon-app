@@ -55,6 +55,8 @@ void main() {
     expect(localizeServerDisplayName('ОАЭ | СВЯЗЬ📱', en), 'United Arab Emirates | BYPASS📱');
     expect(localizeServerDisplayName('Германия | БЫСТРЫЙ⚡ | СВЯЗЬ📱', en), 'Germany | FAST⚡ | BYPASS📱');
     expect(localizeServerDisplayName('🏳️Неизвестно | БЫСТРЫЙ⚡', en), '🏳️Unknown | FAST⚡');
+    expect(localizeServerDisplayName('🏳️Неизвестно | СВЯЗЬ📱 3', en), '🏳️Unknown | BYPASS📱 3');
+    expect(localizeServerDisplayName('🇩🇪Германия | БЫСТРЫЙ⚡ 2', en), '🇩🇪Germany | FAST⚡ 2');
   });
 
   test('uses selected language for countries and preserves Russian verbatim', () {

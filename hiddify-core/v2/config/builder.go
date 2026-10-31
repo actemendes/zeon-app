@@ -590,11 +590,14 @@ func autoSelectKindFromTag(tag string) string {
 	replacer := strings.NewReplacer("⚡", "", "📱", "", "\uFE0F", "")
 	for _, part := range parts[1:] {
 		normalized := strings.ToUpper(strings.TrimSpace(replacer.Replace(part)))
-		switch normalized {
-		case "БЫСТРЫЙ":
-			return "fast"
-		case "СВЯЗЬ":
-			return "bypass"
+		fields := strings.Fields(normalized)
+		if len(fields) > 0 {
+			switch fields[0] {
+			case "БЫСТРЫЙ":
+				return "fast"
+			case "СВЯЗЬ":
+				return "bypass"
+			}
 		}
 	}
 	return ""

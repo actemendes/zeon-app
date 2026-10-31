@@ -12,7 +12,7 @@ final _countryPrefix = RegExp(
 );
 
 final _serverLabel = RegExp(
-  r'(\|\s*)(БЫСТРЫЙ|СВЯЗЬ)(?=\s*(?:[⚡📱]\uFE0F?)?\s*(?:\||$))',
+  r'(\|\s*)(БЫСТРЫЙ|СВЯЗЬ)(?=\s*(?:[⚡📱]\uFE0F?)?\s*(?:#?\s*\d+)?\s*(?:\||$))',
   caseSensitive: false,
   unicode: true,
 );

@@ -104,6 +104,8 @@ func TestAutoSelectionKindRecognizesBackendMarkers(t *testing.T) {
 	for _, tc := range []struct{ tag, want string }{
 		{"🇫🇮 Finland | быстрый ⚡ | 1", "fast"},
 		{"🇫🇮 Finland | связь 📱 | 2", "bypass"},
+		{"🏳️Неизвестно | СВЯЗЬ📱 3", "bypass"},
+		{"🇩🇪 Германия | БЫСТРЫЙ⚡ 2", "fast"},
 		{"🇫🇮 Finland | other | 3", ""},
 		{"🇫🇮 Finland", ""},
 	} {
