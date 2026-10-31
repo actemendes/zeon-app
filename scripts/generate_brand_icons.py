@@ -662,8 +662,14 @@ def _write_windows_linux_sources(master: Image.Image, startup_light: Image.Image
 
 
 def _write_android_banner(master: Image.Image) -> None:
-    banner = _compose_banner(master)
-    _save_png(ROOT / "android/app/src/main/res/mipmap-xhdpi/ic_banner.png", banner)
+    try:
+        from generate_android_tv_branding import build_resources
+        for path, data in build_resources().items():
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_bytes(data)
+    except Exception:
+        banner = _compose_banner(master)
+        _save_png(ROOT / "android/app/src/main/res/mipmap-xhdpi/ic_banner.png", banner)
 
 
 def _write_startup_splash_assets(startup_light_logo: Image.Image, startup_dark_logo: Image.Image) -> None:

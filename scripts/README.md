@@ -203,13 +203,13 @@ Entrypoint проверяет версию Flutter из `pubspec.yaml`; если
 
 ### Ресурсы Android TV
 
-`python scripts/generate_android_tv_branding.py` обновляет TV-баннер 16:9
-из `assets/images/SVG/big-logo-dark.svg` на тёмном градиенте.
-Проверка актуальности без записи: та же команда с `--check`. XML хранится в Git;
-маленькая и круглая иконки на TV используют обычные Android-ресурсы `ic_launcher`
-и `ic_launcher_round`. Генератор не переопределяет их. После изменения логотипа
-проверьте его поля и читаемость в launcher телевизора. Устанавливаемый APK
-собирается через `build.ps1`.
+`python scripts/generate_android_tv_branding.py` обновляет растровые TV-баннеры 16:9
+(включая 320x180 px для xhdpi, 640x360 px для 4K и другие плотности)
+из `assets/images/2x/big-logo-dark.png` на тёмном фирменном градиенте, а также
+полноразмерные иконки 512x512 px в `drawable-xhdpi`, требуемые Google Play TV Review.
+Проверка актуальности без записи: та же команда с `--check`. Растровые PNG хранятся в Git.
+`MainActivity` в манифесте явно указывает `android:banner="@drawable/ic_tv_banner"`
+и `android:icon="@mipmap/ic_launcher"`. Устанавливаемый APK собирается через `build.ps1`.
 
 ### iOS и macOS
 
