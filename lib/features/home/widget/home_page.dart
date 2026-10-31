@@ -1,4 +1,5 @@
 import 'package:dartx/dartx.dart';
+import 'package:intl/intl.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_hooks/flutter_hooks.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
@@ -64,6 +65,12 @@ class HomePage extends HookConsumerWidget {
       AsyncData(value: final profile?) when parseProfileName(profile.name).isNotBlank => parseProfileName(profile.name),
       _ => "anonymous",
     };
+    final lastUpdate = switch (activeProfile.valueOrNull) {
+      RemoteProfileEntity(:final lastUpdate) => lastUpdate,
+      LocalProfileEntity(:final lastUpdate) => lastUpdate,
+      _ => null,
+    };
+    final syncStatusText = _formatSyncStatus(lastUpdate, isUpdatingProfile, context, t);
 
     return LayoutBuilder(
       builder: (context, constraints) {
@@ -86,7 +93,7 @@ class HomePage extends HookConsumerWidget {
                     mobile: breakpoint.isMobile(),
                     tipAnchor: tipAnchor,
                     child: Row(
-                      crossAxisAlignment: breakpoint.isMobile() ? CrossAxisAlignment.center : CrossAxisAlignment.start,
+                      crossAxisAlignment: CrossAxisAlignment.center,
                       children: [
                         Expanded(
                           child: _HomeAppBarTitle(
@@ -98,14 +105,38 @@ class HomePage extends HookConsumerWidget {
                             tipAnchor: tipAnchor,
                           ),
                         ),
-                        SizedBox(width: breakpoint.isMobile() ? 12 : 16),
+                        if (!breakpoint.isMobile() && syncStatusText.isNotEmpty) ...[
+                          const SizedBox(width: 12),
+                          Text(
+                            syncStatusText,
+                            style: TextStyle(
+                              fontFamily: 'Montserrat',
+                              fontSize: 13,
+                              fontWeight: FontWeight.w500,
+                              color: theme.colorScheme.onSurfaceVariant.withOpacity(0.85),
+                            ),
+                          ),
+                        ],
+                        if (!breakpoint.isMobile()) ...[
+                          const SizedBox(width: 12),
+                          IconButton(
+                            key: const ValueKey('home_quick_settings'),
+                            tooltip: t.pages.home.quickSettings,
+                            style: IconButton.styleFrom(
+                              backgroundColor: theme.colorScheme.surface,
+                              fixedSize: const Size(48, 48),
+                              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+                            ),
+                            onPressed: () => ref.read(bottomSheetsNotifierProvider.notifier).showQuickSettings(),
+                            icon: Icon(Icons.vpn_key_rounded, size: 22, color: theme.colorScheme.onSurfaceVariant),
+                          ),
+                        ],
+                        const SizedBox(width: 12),
                         IconButton(
                           key: const ValueKey('home_refresh'),
                           tooltip: t.common.update,
                           style: IconButton.styleFrom(
-                            backgroundColor: breakpoint.isMobile()
-                                ? theme.colorScheme.surface
-                                : theme.colorScheme.secondaryContainer,
+                            backgroundColor: theme.colorScheme.surface,
                             fixedSize: const Size(48, 48),
                             shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
                           ),
@@ -445,20 +476,18 @@ class _HomeHeaderFrame extends StatelessWidget {
   final Widget child;
 
   @override
-  Widget build(BuildContext context) => mobile
-      ? CompositedTransformTarget(
-          link: tipAnchor,
-          child: Container(
-            key: const ValueKey('home_header_panel'),
-            padding: const EdgeInsets.all(16),
-            decoration: BoxDecoration(
-              color: Theme.of(context).colorScheme.secondaryContainer,
-              borderRadius: BorderRadius.circular(24),
-            ),
-            child: child,
+  Widget build(BuildContext context) => CompositedTransformTarget(
+        link: tipAnchor,
+        child: Container(
+          key: const ValueKey('home_header_panel'),
+          padding: const EdgeInsets.all(16),
+          decoration: BoxDecoration(
+            color: Theme.of(context).colorScheme.secondaryContainer,
+            borderRadius: BorderRadius.circular(24),
           ),
-        )
-      : child;
+          child: child,
+        ),
+      );
 }
 
 class _HomeAppBarTitle extends StatelessWidget {
@@ -490,7 +519,7 @@ class _HomeAppBarTitle extends StatelessWidget {
     final name = subscriptionName.toUpperCase();
     final nameStyle = mobile
         ? headerStyle.copyWith(fontSize: 20, fontWeight: FontWeight.w700)
-        : headerStyle.copyWith(fontSize: compact ? 22 : 32, height: 1.05, fontWeight: FontWeight.w700);
+        : headerStyle.copyWith(fontSize: compact ? 20 : 22, height: 1.1, fontWeight: FontWeight.w700);
     return LayoutBuilder(
       builder: (context, constraints) {
         var nameWraps = false;
@@ -527,16 +556,27 @@ class _HomeAppBarTitle extends StatelessWidget {
                     : 8,
               ),
             ],
-            if (mobile)
-              Text(name, maxLines: 2, overflow: TextOverflow.ellipsis, style: nameStyle)
-            else
-              CompositedTransformTarget(
-                link: tipAnchor,
-                child: Text(name, maxLines: 2, overflow: TextOverflow.ellipsis, style: nameStyle),
-              ),
+            Text(name, maxLines: 2, overflow: TextOverflow.ellipsis, style: nameStyle),
           ],
         );
       },
     );
+  }
+}
+
+
+String _formatSyncStatus(DateTime? lastUpdate, bool isUpdating, BuildContext context, TranslationsEn t) {
+  if (isUpdating) return Localizations.localeOf(context).languageCode == 'ru' ? 'Обновление...' : 'Updating...';
+  if (lastUpdate == null) return '';
+  final diff = DateTime.now().difference(lastUpdate);
+  final isRu = Localizations.localeOf(context).languageCode == 'ru';
+  if (diff.inMinutes < 1) {
+    return isRu ? 'Обновлено только что' : 'Updated just now';
+  } else if (diff.inHours < 1) {
+    return isRu ? 'Обновлено ${diff.inMinutes} мин назад' : 'Updated ${diff.inMinutes}m ago';
+  } else if (diff.inDays < 1) {
+    return isRu ? 'Обновлено ${diff.inHours} ч назад' : 'Updated ${diff.inHours}h ago';
+  } else {
+    return DateFormat.MMMd().format(lastUpdate);
   }
 }

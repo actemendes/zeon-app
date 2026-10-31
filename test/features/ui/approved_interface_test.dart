@@ -88,7 +88,7 @@ void main() {
         await pumpPage(tester, page, size: size, scale: scale);
         expect(tester.takeException(), isNull);
         if (name == 'home') {
-          expect(find.byKey(const ValueKey('home_header_panel')), size.width < 600 ? findsOneWidget : findsNothing);
+          expect(find.byKey(const ValueKey('home_header_panel')), findsOneWidget);
           final nameRect = tester.getRect(find.byKey(const ValueKey('home_header_text')));
           final refresh = tester.getRect(find.byKey(const ValueKey('home_refresh')));
           expect(nameRect.right, lessThan(refresh.left));
@@ -104,6 +104,9 @@ void main() {
           } else {
             final panel = tester.getRect(find.byKey(const ValueKey('home_desktop_connection_panel')));
             expect(panel.top - face.bottom, closeTo(16, 1));
+          }
+          if (size.width >= 600) {
+            expect(find.byKey(const ValueKey('home_quick_settings')), findsOneWidget);
           }
         }
         await capture(tester, '$device-$name');
