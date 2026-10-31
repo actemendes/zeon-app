@@ -1,4 +1,5 @@
 import 'package:flutter/widgets.dart';
+import 'package:zeon/core/widget/keyboard_focus_outline.dart';
 
 /// A denser app canvas for TVs (960 x 540 becomes 1280 x 720).
 ///
@@ -33,22 +34,14 @@ class _TvDisplayLayoutState extends State<TvDisplayLayout> {
   }
 
   void _updateFocusPolicy() {
-    if (widget.isTelevision) {
-      _previousHighlightStrategy ??= FocusManager.instance.highlightStrategy;
-      // Android normally starts in touch mode. A TV must show its initial
-      // focused action even before the first remote key event.
-      FocusManager.instance.highlightStrategy = FocusHighlightStrategy.alwaysTraditional;
-    } else {
-      _restoreFocusPolicy();
-    }
+    _previousHighlightStrategy ??= FocusManager.instance.highlightStrategy;
+    KeyboardFocusMode.setTelevision(widget.isTelevision);
   }
 
   void _restoreFocusPolicy() {
     final previous = _previousHighlightStrategy;
     if (previous == null) return;
-    if (FocusManager.instance.highlightStrategy == FocusHighlightStrategy.alwaysTraditional) {
-      FocusManager.instance.highlightStrategy = previous;
-    }
+    FocusManager.instance.highlightStrategy = previous;
     _previousHighlightStrategy = null;
   }
 

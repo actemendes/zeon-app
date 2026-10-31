@@ -67,6 +67,17 @@ class ZeonDialog extends StatelessWidget {
         fontWeight: FontWeight.w600,
       ),
     );
+    final filledActionStyle = FilledButton.styleFrom(
+      minimumSize: const Size(48, 48),
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+      textStyle: TextStyle(
+        fontFamily: 'Montserrat',
+        fontFamilyFallback: fontFamilyFallback,
+        fontSize: 16,
+        fontWeight: FontWeight.w600,
+      ),
+    );
     final contents = PopScope(
       canPop: canDismiss,
       child: ConstrainedBox(
@@ -94,6 +105,9 @@ class ZeonDialog extends StatelessWidget {
               disabledBorder: border,
             ),
             textButtonTheme: TextButtonThemeData(style: theme.textButtonTheme.style?.merge(actionStyle) ?? actionStyle),
+            filledButtonTheme: FilledButtonThemeData(
+              style: theme.filledButtonTheme.style?.merge(filledActionStyle) ?? filledActionStyle,
+            ),
           ),
           child: Material(
             color: cs.secondaryContainer,

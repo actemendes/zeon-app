@@ -279,6 +279,9 @@ class AutoSelectionSettingsDialog extends HookConsumerWidget {
         TextButton(onPressed: () => Navigator.of(context).pop(), child: Text(translations.common.cancel)),
         FilledButton(
           key: const ValueKey('auto_selection_save'),
+          style: FilledButton.styleFrom(
+            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+          ),
           onPressed: result.hasAvailableOutbounds ? () => Navigator.of(context).pop(result) : null,
           child: Text(translations.common.save),
         ),

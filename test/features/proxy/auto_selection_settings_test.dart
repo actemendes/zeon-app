@@ -132,6 +132,25 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  testWidgets('cancel and save dialog buttons share matching square shapes', (tester) async {
+    await ui.pumpPage(tester, const ProxiesOverviewPage(), proxies: _PreviewProxies.new);
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('auto_selection_settings')));
+    await tester.pumpAndSettle();
+
+    final saveButton = tester.widget<FilledButton>(find.byKey(const ValueKey('auto_selection_save')));
+    final saveShape = saveButton.style?.shape?.resolve({}) as RoundedRectangleBorder?;
+    expect(saveShape, isNotNull);
+    expect(saveShape!.borderRadius, const BorderRadius.all(Radius.circular(14)));
+
+    final cancelButton = find.widgetWithText(TextButton, 'Отмена');
+    expect(cancelButton, findsOneWidget);
+    final cancelTheme = TextButtonTheme.of(tester.element(cancelButton));
+    final cancelShape = cancelTheme.style?.shape?.resolve({}) as RoundedRectangleBorder?;
+    expect(cancelShape, isNotNull);
+    expect(cancelShape!.borderRadius, const BorderRadius.all(Radius.circular(14)));
+  });
+
   testWidgets('shows the setting hint once and persists it', (tester) async {
     final container = await ui.pumpPage(
       tester,
