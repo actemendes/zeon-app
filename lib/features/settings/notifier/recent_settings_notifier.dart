@@ -63,11 +63,15 @@ class RecentSettingsNotifier extends Notifier<RecentSettingsSection?> {
   }
 
   void record(RecentSettingsSection section) {
-    state = section;
+    if (state != section) {
+      state = section;
+    }
   }
 
   void clear() {
-    state = null;
+    if (state != null) {
+      state = null;
+    }
   }
 
   void _listenToSettings() {

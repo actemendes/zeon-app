@@ -1,8 +1,9 @@
 import 'package:dartx/dartx.dart';
-import 'package:intl/intl.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_hooks/flutter_hooks.dart';
+import 'package:go_router/go_router.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
+import 'package:intl/intl.dart';
 import 'package:zeon/core/localization/translations.dart';
 import 'package:zeon/core/router/bottom_sheets/bottom_sheets_notifier.dart';
 import 'package:zeon/core/router/go_router/helper/active_breakpoint_notifier.dart';
@@ -21,7 +22,6 @@ import 'package:zeon/features/profile/notifier/profile_notifier.dart';
 import 'package:zeon/features/proxy/active/active_proxy_card.dart';
 import 'package:zeon/features/proxy/active/active_proxy_delay_indicator.dart';
 import 'package:zeon/features/proxy/active/active_proxy_notifier.dart';
-import 'package:go_router/go_router.dart';
 import 'package:zeon/features/settings/data/config_option_repository.dart';
 import 'package:zeon/features/settings/notifier/recent_settings_notifier.dart';
 import 'package:zeon/singbox/model/singbox_config_enum.dart';
@@ -116,7 +116,7 @@ class HomePage extends HookConsumerWidget {
                               fontFamily: 'Montserrat',
                               fontSize: 13,
                               fontWeight: FontWeight.w500,
-                              color: theme.colorScheme.onSurfaceVariant.withOpacity(0.85),
+                              color: theme.colorScheme.onSurfaceVariant.withAlpha(217),
                             ),
                           ),
                         ],
