@@ -126,6 +126,27 @@ AutoSelectionExclusions resolveAutoSelectionExclusions({
   );
 }
 
+class AutoSelectionSettingsHintDialog extends StatelessWidget {
+  const AutoSelectionSettingsHintDialog({super.key, required this.translations});
+
+  final Translations translations;
+
+  @override
+  Widget build(BuildContext context) {
+    return ZeonDialog(
+      title: Text(translations.pages.proxies.autoSelectionSettings),
+      content: Text(translations.pages.proxies.autoSelectionSettingsHint),
+      actions: [
+        FilledButton(
+          key: const ValueKey('auto_selection_hint_done'),
+          onPressed: () => Navigator.of(context, rootNavigator: true).pop(),
+          child: Text(translations.pages.proxies.autoSelectionSettingsHintAction),
+        ),
+      ],
+    );
+  }
+}
+
 class AutoSelectionSettingsButton extends HookConsumerWidget {
   const AutoSelectionSettingsButton({super.key, required this.group, required this.translations});
 
@@ -144,17 +165,7 @@ class AutoSelectionSettingsButton extends HookConsumerWidget {
         ref.read(Preferences.autoSelectionSettingsHintSeen.notifier).update(true);
         showZeonDialog<void>(
           context,
-          ZeonDialog(
-            title: Text(translations.pages.proxies.autoSelectionSettings),
-            content: Text(translations.pages.proxies.autoSelectionSettingsHint),
-            actions: [
-              FilledButton(
-                key: const ValueKey('auto_selection_hint_done'),
-                onPressed: () => Navigator.of(context).pop(),
-                child: Text(translations.pages.proxies.autoSelectionSettingsHintAction),
-              ),
-            ],
-          ),
+          AutoSelectionSettingsHintDialog(translations: translations),
         );
       });
       return null;
