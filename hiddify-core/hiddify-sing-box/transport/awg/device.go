@@ -63,7 +63,7 @@ func NewDevice(ctx context.Context, logger logger.ContextLogger, dial network.Di
 
 	return &Device{
 		tun:       tun,
-		bind:      newBind(dial),
+		bind:      newBind(ctx, dial),
 		logger:    awgLogger,
 		ipcConfig: ipcConfig,
 	}, nil
