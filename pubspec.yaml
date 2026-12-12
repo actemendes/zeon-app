@@ -1,7 +1,7 @@
 name: zeon
 description: ZEON cross-platform VPN client.
 publish_to: "none"
-version: 1.7.0+1070000
+version: 1.7.0+1070001
 
 environment:
   sdk: ^3.10.4
