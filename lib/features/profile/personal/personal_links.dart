@@ -151,6 +151,21 @@ void _transport(Map<String, String> params, String protocol) {
   if (params['headertype'] == 'none') params.remove('headertype');
   final type = params['type'];
   final security = params['security'];
+  // ray2sing treats an ECH key as enabled even when the value says "off".
+  // Normalize switches before constructing the URI or VMess payload.
+  switch (params['ech']) {
+    case 'false' || '0' || '':
+      params.remove('ech');
+    case 'true':
+      params['ech'] = '1';
+    case final String value when value != '1':
+      if (value.length <= 5 || base64Decode(value).isEmpty) throw _unsupported;
+  }
+  if (params.containsKey('spx')) {
+    // sing-box has no configurable REALITY spider path.
+    if (security != 'reality' || !const {'', '/'}.contains(params['spx'])) throw _unsupported;
+    params.remove('spx');
+  }
   if (params.containsKey('encryption') ||
       !const {null, 'none', 'tls', 'reality'}.contains(security) ||
       !const {null, 'ws', 'grpc', 'http', 'httpupgrade', 'quic', ..._xhttpTypes}.contains(type) ||

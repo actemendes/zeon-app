@@ -59,7 +59,26 @@ void _tls(_Json input, _Json tls, String? security) {
   if (alpn != 'h3' && !(alpn is List && alpn.contains('h3'))) {
     _check(input['fp'] ?? input['fingerprint'], _map(tls['utls'])['fingerprint']);
   }
-  if (input['ech'] != null && input['ech'] != '0') _require(_map(tls['ech'])['enabled'] == true);
+  final ech = _map(tls['ech']);
+  final value = input['ech'];
+  _require((ech['enabled'] == true) == (value != null && value != '0'));
+  if (value is String && value.length > 5) {
+    _check('-----BEGIN ECH CONFIGS-----\n$value\n-----END ECH CONFIGS-----', ech['config']);
+  }
+  final requested = input['alpn'];
+  if (requested != null && requested != '') {
+    final protocols = requested is String ? requested.split(',') : (requested as List).cast<String>();
+    // The core narrows a list to the one protocol required by the transport.
+    // It must never substitute a protocol outside the list the user supplied.
+    final required = switch (input['net'] ?? input['type']) {
+      'ws' || 'httpupgrade' => 'http/1.1',
+      'grpc' => 'h2',
+      'quic' => 'h3',
+      _ => null,
+    };
+    if (required != null) _require(protocols.contains(required));
+    _check(required ?? protocols, alpn);
+  }
 }
 
 void _xhttp(_Json options, _Json actual) {

@@ -711,8 +711,8 @@ class ProfileParser {
       final port = _intValue(server?["port"]);
       if (server == null || host == null || port == null || port < 1 || port > 65535) continue;
       if (protocol == "trojan") {
-        final password = _stringValue(server["password"]);
-        if (password == null) continue;
+        final password = server["password"];
+        if (password is! String || password.isEmpty) continue;
         yield Uri(
           scheme: protocol,
           userInfo: Uri.encodeComponent(password),
@@ -770,7 +770,7 @@ class ProfileParser {
     final tls = _asMap(stream?["tlsSettings"]);
     final hysteria = _asMap(stream?["hysteriaSettings"]);
 
-    final auth = _stringValue(hysteria?["auth"]);
+    final auth = hysteria?["auth"] as String?;
     final pin = tls?["pinnedPeerCertSha256"] as String?;
     final insecure = _boolValue(tls?["allowInsecure"]);
     final sni = _stringValue(tls?["serverName"]);

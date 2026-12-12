@@ -137,6 +137,16 @@ void main() {
     expect(_parse(xhttp.source).identity, xhttp.identity);
   });
 
+  test('explicitly disabled ECH never activates ECH in the native parser', () {
+    for (final off in ['false', '0']) {
+      final vless = _parse('$_base?security=tls&ech=$off');
+      expect(Uri.parse(vless.coreInput).queryParameters, isNot(contains('ech')));
+      final vm = _parse('vmess://${_encode(jsonEncode({..._vmess, 'ech': off}))}');
+      final payload = jsonDecode(utf8.decode(base64Decode(vm.coreInput.substring(8))));
+      expect(payload, isNot(contains('ech')));
+    }
+  });
+
   test('reject unsupported or ambiguous options without exposing pasted credentials', () {
     const remote = 'https://operator.example/private-test-string';
     for (final input in [
@@ -147,6 +157,8 @@ void main() {
       'vmess://${_encode(jsonEncode({..._vmess, 'url': remote}))}',
       'vmess://${_encode(jsonEncode({..._vmess, 'net': 'unsupported'}))}',
       'trojan://password@edge.example:443?detour=x',
+      'trojan://password@edge.example:443?ech=invalid!',
+      '$_base?security=tls&spx=%2Funsupported',
       'hy2://secret@edge.example:443?obfs=salamander',
       'hy2://secret@edge.example:443?obfs-password=mask',
       'hy2://secret@edge.example:443?insecure=0&insecure=1',
