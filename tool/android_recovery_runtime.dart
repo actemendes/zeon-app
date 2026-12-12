@@ -214,18 +214,10 @@ class _AndroidRuntimeHarness {
         if (passed == 2) break;
       }
       if (passed < 2) throw StateError('Insufficient verified manual leaves');
-      final dns = <String, int>{};
-      for (final host in ['adfox.ru', 'tpc.googlesyndication.com', 'www.youtube.com']) {
-        try {
-          dns[host] = await _dnsResponse(host);
-        } on TimeoutException {
-          dns[host] = -1;
-        }
-      }
-      _event('subscription_dns', dns);
-      if (dns['adfox.ru'] != 5 || dns['tpc.googlesyndication.com'] != 5 || dns['www.youtube.com'] != 0) {
-        throw StateError('Expected DNS REFUSED for ads and an answer for YouTube');
-      }
+      // The service UID is excluded from TUN by VPNService.Builder. A raw
+      // socket from here would time out even for an allowed domain. The
+      // independent Android UID checks DNS and HTTP during the ready window.
+      _event('subscription_requires_external_dns_proof');
     } finally {
       try {
         await _ensureStopped('subscription');
@@ -291,6 +283,12 @@ class _AndroidRuntimeHarness {
             'id': await safeId(tag),
             'http_status': status,
             'elapsed_ms': elapsed,
+            'stage': measurement['stage'],
+            'type': groups.items
+                .firstWhere((group) => group.tag == groupTag)
+                .items
+                .firstWhere((item) => item.tag == tag)
+                .type,
           });
         }
       }
@@ -709,34 +707,6 @@ class _AndroidRuntimeHarness {
 }
 
 // Query the Android TUN DNS directly. A timeout or SERVFAIL is not an ad block.
-Future<int> _dnsResponse(String host) async {
-  final socket = await RawDatagramSocket.bind(InternetAddress.anyIPv4, 0);
-  try {
-    final server = InternetAddress('172.19.0.2'); // First TUN IPv4 address + 1 in libbox.
-    final id = DateTime.now().microsecondsSinceEpoch & 0xffff;
-    final query = [
-      id >> 8, id & 255, 1, 0, 0, 1, 0, 0, 0, 0, 0, 0,
-      for (final label in host.split('.')) ...[label.length, ...ascii.encode(label)],
-      0, 0, 1, 0, 1, // A, IN
-    ];
-    socket.send(query, server, 53);
-    final packet = await socket
-        .where((event) => event == RawSocketEvent.read)
-        .map((_) => socket.receive())
-        .firstWhere((packet) => packet != null && packet.address == server && packet.port == 53)
-        .timeout(const Duration(seconds: 8));
-    final bytes = packet!.data;
-    if (bytes.length < 12 || bytes[0] != query[0] || bytes[1] != query[1] || (bytes[2] & 0x80) == 0) {
-      throw StateError('Invalid DNS probe response');
-    }
-    final code = bytes[3] & 15;
-    if (code == 0 && bytes[6] == 0 && bytes[7] == 0) throw StateError('Empty DNS answer');
-    return code;
-  } finally {
-    socket.close();
-  }
-}
-
 String? _autoExclusionCountry(OutboundInfo item) {
   for (final value in [item.tag, item.tagDisplay]) {
     final runes = value.runes.toList(growable: false);
