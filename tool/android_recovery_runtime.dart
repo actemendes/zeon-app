@@ -17,6 +17,7 @@ import 'package:zeon/features/connection/model/connection_status.dart';
 import 'package:zeon/features/connection/notifier/connection_notifier.dart';
 import 'package:zeon/features/profile/data/profile_data_providers.dart';
 import 'package:zeon/features/profile/data/subscription_url_policy.dart';
+import 'package:zeon/features/profile/model/profile_entity.dart' show ProfileType;
 import 'package:zeon/features/profile/notifier/active_profile_notifier.dart';
 import 'package:zeon/features/proxy/data/proxy_selection_persistence.dart';
 import 'package:zeon/features/proxy/model/proxy_failure.dart';
@@ -139,11 +140,11 @@ class _AndroidRuntimeHarness {
     }
   }
 
-  Future<void> runSubscription(String url, Directory directory) async {
+  Future<void> runSubscription(String fixture, Directory directory, {required bool snapshot}) async {
     final repository = await container.read(profileRepositoryProvider.future);
     final source = container.read(profileDataSourceProvider);
     final previous = await source.getActiveProfile();
-    if (await source.getByUrl(url) != null) {
+    if (!snapshot && await source.getByUrl(fixture) != null) {
       throw StateError('Subscription scenario requires a fresh fixture');
     }
     final blockAds = container.read(ConfigOptions.blockAds);
@@ -157,9 +158,14 @@ class _AndroidRuntimeHarness {
     try {
       _event('subscription_import_started');
       await container.read(ConfigOptions.blockAds.notifier).update(true);
-      (await repository.upsertRemote(url).run()).getOrElse((failure) => throw failure);
-      final imported = await source.getByUrl(url);
-      if (imported == null || imported.url != url) throw StateError('Missing imported profile');
+      final task = snapshot ? repository.addLocal(fixture) : repository.upsertRemote(fixture);
+      (await task.run()).getOrElse((failure) => throw failure);
+      final imported = snapshot ? await source.getActiveProfile() : await source.getByUrl(fixture);
+      if (imported == null ||
+          imported.id == previous?.id ||
+          (snapshot ? imported.type != ProfileType.local : imported.url != fixture)) {
+        throw StateError('Missing imported profile');
+      }
       importedId = imported.id;
       (await repository.setAsActive(imported.id).run()).getOrElse((failure) => throw failure);
       await _until(
@@ -773,21 +779,30 @@ Future<void> main() async {
     resultFile = File('${directory.path}/android-runtime-result.json');
     final scenarioFile = File('${directory.path}/android-runtime-scenario.txt');
     final scenario = await scenarioFile.exists() ? (await scenarioFile.readAsString()).trim() : 'legacy';
-    if (!const {'legacy', 'auto-exclusions', 'subscription'}.contains(scenario)) {
+    if (!const {'legacy', 'auto-exclusions', 'subscription', 'subscription-snapshot'}.contains(scenario)) {
       throw StateError('Unsupported Android runtime scenario');
     }
     result['scenario'] = scenario;
     String? subscription;
-    if (scenario == 'subscription') {
+    final snapshot = scenario == 'subscription-snapshot';
+    if (scenario == 'subscription' || snapshot) {
       // Supplied only via run-as stdin, never a build flag, command argument or public file.
       final fixture = File('${directory.path}/android-runtime-subscription.txt');
       try {
-        subscription = canonicalizeZeonProfileUrl(await fixture.readAsString());
+        subscription = (await fixture.readAsString()).trim();
       } finally {
         if (await fixture.exists()) await fixture.delete();
       }
-      final uri = Uri.tryParse(subscription);
-      if (uri == null || uri.scheme != 'https' || uri.host.isEmpty) throw StateError('Invalid subscription fixture');
+      if (snapshot) {
+        // The production local importer handles both JSON documents and JSON lines.
+        if (!subscription.startsWith('[') && !subscription.startsWith('{')) {
+          throw StateError('Expected JSON subscription snapshot');
+        }
+      } else {
+        subscription = canonicalizeZeonProfileUrl(subscription);
+        final uri = Uri.tryParse(subscription);
+        if (uri == null || uri.scheme != 'https' || uri.host.isEmpty) throw StateError('Invalid subscription fixture');
+      }
     }
     container = await bootstrapAndroidRuntimeHarness(Environment.prod).timeout(const Duration(minutes: 4));
     final appInfo = await container.read(appInfoProvider.future);
@@ -802,14 +817,14 @@ Future<void> main() async {
     if (subscription == null) {
       await harness.run(scenario);
     } else {
-      await harness.runSubscription(subscription, directory);
+      await harness.runSubscription(subscription, directory, snapshot: snapshot);
     }
     result['verdict'] = 'PASS';
   } catch (error, stackTrace) {
     result.addAll({
       'verdict': 'FAIL',
       'error_type': error.runtimeType.toString(),
-      if (result['scenario'] != 'subscription') ...{
+      if (result['scenario'] != 'subscription' && result['scenario'] != 'subscription-snapshot') ...{
         'error': error.toString(),
         'stack': stackTrace.toString().split('\n').take(12).toList(),
       },
