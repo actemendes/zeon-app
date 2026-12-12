@@ -7,9 +7,9 @@ import 'package:zeon/core/widget/keyboard_focus_outline.dart';
 import 'package:zeon/features/home/notifier/home_connection_state_provider.dart';
 import 'package:zeon/features/home/notifier/home_selected_proxy_provider.dart';
 import 'package:zeon/features/proxy/active/active_proxy_notifier.dart';
-import 'package:zeon/features/proxy/active/ip_widget.dart';
 import 'package:zeon/features/proxy/model/proxy_display_name.dart';
 import 'package:zeon/features/proxy/widget/proxy_quality_indicator.dart';
+import 'package:zeon/features/proxy/widget/proxy_server_icon.dart';
 import 'package:zeon/utils/custom_loggers.dart';
 
 class ActiveProxyFooter extends ConsumerWidget with InfraLogger {
@@ -104,7 +104,9 @@ class ActiveProxyFooter extends ConsumerWidget with InfraLogger {
                           onLongPress: () {},
                           borderRadius: BorderRadius.circular(_panelRadius),
                           child: KeyboardFocusOutline(
-                            child: IPCountryFlag(
+                            child: ProxyServerIcon(
+                              proxy: proxy,
+                              color: serverTextColor,
                               countryCode: resolveProxyCountryCode(
                                 tagDisplay: proxy.tagDisplay,
                                 fallbackCountryCode: displayInfo?.countryCode ?? proxy.ipinfo.countryCode,

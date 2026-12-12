@@ -10,6 +10,7 @@ import 'package:zeon/features/connection/notifier/connection_notifier.dart';
 import 'package:zeon/features/home/notifier/home_connection_state_provider.dart';
 import 'package:zeon/features/home/notifier/home_selected_proxy_provider.dart';
 import 'package:zeon/features/home/notifier/main_vpn_button_providers.dart';
+import 'package:zeon/features/profile/personal/personal_profile.dart';
 import 'package:zeon/features/proxy/active/active_proxy_card.dart';
 import 'package:zeon/features/proxy/active/active_proxy_delay_indicator.dart';
 import 'package:zeon/features/proxy/active/active_proxy_notifier.dart';
@@ -45,6 +46,15 @@ void main() {
     expect(find.byKey(const ValueKey('home_server_picker')), findsOneWidget);
     expect(find.text('Server A'), findsOneWidget);
     expect(find.byKey(const ValueKey('home_server_picker_loading')), findsNothing);
+  });
+
+  testWidgets('Home recognizes the personal Auto leaf from the Android display label', (tester) async {
+    final source = _SnapshotSource(_snapshot(label: 'balance → ${personalServerPrefix}Home', strategy: 'balance'));
+    final container = _androidContainer(source, status: const Connected());
+    addTearDown(container.dispose);
+    addTearDown(source.close);
+    await _pumpAndroidFooter(tester, container);
+    expect(find.byIcon(Icons.person_outline_rounded), findsOneWidget);
   });
 
   testWidgets('Auto recovery has its own localized loading label', (tester) async {

@@ -1,9 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:zeon/core/localization/translation_context.dart';
 import 'package:zeon/core/widget/keyboard_focus_outline.dart';
-import 'package:zeon/features/proxy/active/ip_widget.dart';
 import 'package:zeon/features/proxy/model/proxy_display_name.dart';
 import 'package:zeon/features/proxy/widget/proxy_quality_indicator.dart';
+import 'package:zeon/features/proxy/widget/proxy_server_icon.dart';
 import 'package:zeon/singbox/model/singbox_config_enum.dart';
 import 'package:zeon/utils/custom_loggers.dart';
 import 'package:zeon/zeoncore/generated/v2/hcore/hcore.pb.dart';
@@ -76,7 +76,9 @@ class ProxyTile extends StatelessWidget with PresLogger {
                           : null,
                       // The flag is part of the row's selection target.
                       child: IgnorePointer(
-                        child: IPCountryFlag(
+                        child: ProxyServerIcon(
+                          proxy: proxy,
+                          color: primaryColor,
                           countryCode:
                               countryCode ??
                               resolveProxyCountryCode(

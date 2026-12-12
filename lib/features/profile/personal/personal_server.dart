@@ -345,8 +345,8 @@ class _InputError extends FormatException {
   const _InputError(super.message);
 }
 
-const _invalid = _InputError('Проверьте адрес сервера, порт, ключ и формат конфигурации.');
-const _unsupported = _InputError('Конфигурация не поддерживается. Вставьте настройки отдельного сервера.');
-const _links = _InputError('Ссылки на подписки не поддерживаются. Вставьте VLESS или JSON сервера.');
+const _invalid = _InputError('Проверьте адрес, порт и ключ сервера.');
+const _unsupported = _InputError('Эта конфигурация не поддерживается.');
+const _links = _InputError('Нужен VLESS или JSON сервера.');
 const _tooMany = _InputError('За один раз можно добавить до 100 серверов.');
 const _tooLarge = _InputError('Слишком большой объём данных. Вставьте до 256 КБ за один раз.');

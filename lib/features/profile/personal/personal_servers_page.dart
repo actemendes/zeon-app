@@ -11,8 +11,14 @@ import 'package:zeon/features/profile/personal/personal_servers_service.dart';
 import 'package:zeon/features/settings/widget/settings_surface.dart';
 import 'package:zeon/utils/alerts.dart';
 
-const _notice = 'Вставьте ссылку vless:// или JSON сервера. Ссылки на подписки других VPN-операторов не принимаются.';
-const _reconnect = 'При сохранении VPN переподключится.';
+const _saveError = 'Не удалось сохранить. Попробуйте ещё раз.';
+const _checkingError = 'Не удалось проверить конфигурацию.';
+const _spinner = SizedBox.square(dimension: 20, child: CircularProgressIndicator(strokeWidth: 2));
+
+String _address(PersonalServer server) {
+  final host = server.host.contains(':') ? '[${server.host}]' : server.host;
+  return '$host:${server.port}';
+}
 
 class PersonalServersPage extends ConsumerStatefulWidget {
   const PersonalServersPage({super.key});
@@ -22,7 +28,44 @@ class PersonalServersPage extends ConsumerStatefulWidget {
 }
 
 class _PersonalServersPageState extends ConsumerState<PersonalServersPage> {
-  bool _deleting = false;
+  bool _busy = false;
+  String? _error;
+
+  Future<void> _open(List<PersonalServer> servers, {int? index, bool manual = false}) async {
+    if (_busy) return;
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
+    PersonalDraft? draft;
+    try {
+      final service = ref.read(personalServiceProvider);
+      if (index != null) {
+        draft = await service.inspect(servers, index);
+      } else if (!manual) {
+        final data = await Clipboard.getData(Clipboard.kTextPlain);
+        if (!mounted) return;
+        final value = data?.text?.trim() ?? '';
+        if (value.isEmpty) throw const FormatException('В буфере обмена нет текста.');
+        draft = await service.prepare(servers, value);
+      }
+    } catch (error) {
+      if (mounted) {
+        setState(() {
+          _error = switch (error) {
+            FormatException(:final message) => message,
+            PlatformException() => 'Нет доступа к буферу. Введите вручную.',
+            _ => _checkingError,
+          };
+        });
+      }
+      return;
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+    if (!mounted || !(ModalRoute.of(context)?.isCurrent ?? true)) return;
+    await showZeonDialog<void>(context, _ServerSheet(servers: servers, initial: draft));
+  }
 
   Future<void> _delete(List<PersonalServer> servers, int index) async {
     final connected = ref.read(connectionNotifierProvider).valueOrNull?.isConnected ?? false;
@@ -30,68 +73,77 @@ class _PersonalServersPageState extends ConsumerState<PersonalServersPage> {
         .read(dialogNotifierProvider.notifier)
         .showConfirmation(
           title: 'Удалить сервер?',
-          message:
-              '«${servers[index].name}» исчезнет из общего списка. Чтобы вернуть сервер, понадобится его конфигурация.'
-              '${connected ? ' VPN переподключится.' : ''}',
+          message: '«${servers[index].name}» исчезнет из списка.${connected ? ' VPN переподключится.' : ''}',
           positiveBtnTxt: 'Удалить',
         );
-    if (!mounted || !confirmed || _deleting) return;
-    setState(() => _deleting = true);
+    if (!mounted || !confirmed || _busy) return;
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
     try {
-      await ref.read(personalServiceProvider).save(servers, [...servers]..removeAt(index));
+      await ref.read(personalServiceProvider).delete(servers, index);
       if (mounted) ref.read(inAppNotificationControllerProvider).showSuccessToast('Сервер удалён');
     } catch (error) {
-      if (mounted) {
-        CustomToast.error(
-          error is FormatException ? error.message : 'Не удалось удалить сервер. Повторите попытку.',
-        ).show(context);
-      }
+      if (mounted) CustomToast.error(error is FormatException ? error.message : _saveError).show(context);
     } finally {
-      if (mounted) setState(() => _deleting = false);
+      if (mounted) setState(() => _busy = false);
     }
   }
 
   @override
   Widget build(BuildContext context) {
     final items = ref.watch(personalServersProvider);
-    final status = ref.watch(connectionNotifierProvider).valueOrNull;
-    final busy = _deleting || (status?.isSwitching ?? false);
+    final switching = ref.watch(connectionNotifierProvider.select((s) => s.valueOrNull?.isSwitching ?? false));
+    final theme = Theme.of(context);
+    final cs = theme.colorScheme;
     return Scaffold(
       appBar: AppBar(centerTitle: false, title: const Text(personalProfileName)),
       body: items.when(
         loading: () => const Center(child: CircularProgressIndicator()),
         error: (_, _) => SettingsList(
           children: [
-            const SettingsHint(message: 'Не удалось прочитать личные серверы. Сохранённые данные не изменены.'),
+            const SettingsHint(message: 'Не удалось открыть список серверов.'),
             OutlinedButton(onPressed: () => ref.invalidate(personalServersProvider), child: const Text('Повторить')),
           ],
         ),
         data: (servers) => SettingsList(
           children: [
-            if (servers.isEmpty) ...[
-              const SettingsHint(
-                message:
-                    'Свои серверы появятся в общем списке вместе с серверами ZEON. Они хранятся только на этом устройстве.',
-              ),
-              Material(
-                color: Theme.of(context).colorScheme.secondaryContainer,
-                borderRadius: BorderRadius.circular(20),
-                child: Padding(
-                  padding: const EdgeInsets.all(16),
-                  child: _ServerEditor(servers: servers, inline: true),
+            Material(
+              borderRadius: BorderRadius.circular(20),
+              color: cs.secondaryContainer,
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(16, 20, 16, 6),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Text('VLESS или JSON', style: theme.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w600)),
+                    const SizedBox(height: 5),
+                    Text(
+                      'Ссылки на подписки не принимаются.',
+                      style: theme.textTheme.bodySmall?.copyWith(color: cs.onSurfaceVariant),
+                    ),
+                    const SizedBox(height: 18),
+                    FilledButton.icon(
+                      onPressed: _busy ? null : () => _open(servers),
+                      icon: _busy ? _spinner : const Icon(Icons.content_paste_rounded, size: 20),
+                      label: const Text('Вставить из буфера', textAlign: TextAlign.center),
+                      style: FilledButton.styleFrom(
+                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+                        minimumSize: const Size(48, 50),
+                      ),
+                    ),
+                    if (_error != null) _InlineError(_error!),
+                    TextButton(
+                      onPressed: _busy ? null : () => _open(servers, manual: true),
+                      child: const Text('Ввести вручную'),
+                    ),
+                  ],
                 ),
               ),
-            ] else ...[
-              SettingsGroup(
-                children: [
-                  SettingsTile(
-                    leading: const Icon(Icons.add_circle_outline_rounded),
-                    title: const Text('Добавить сервер'),
-                    enabled: !busy,
-                    onTap: () => showZeonDialog<void>(context, _ServerEditor(servers: servers)),
-                  ),
-                ],
-              ),
+            ),
+            if (servers.isNotEmpty) ...[
+              const SizedBox(height: 20),
               SettingsGroup(
                 title: 'Мои серверы · ${servers.length}',
                 children: [
@@ -100,37 +152,30 @@ class _PersonalServersPageState extends ConsumerState<PersonalServersPage> {
                       leading: const Icon(Icons.dns_outlined),
                       title: Text(servers[i].name, overflow: TextOverflow.ellipsis, maxLines: 2),
                       subtitle: Text(
-                        '${servers[i].protocol.toUpperCase()} · ${servers[i].host}:${servers[i].port}',
+                        '${servers[i].protocol.toUpperCase()} · ${_address(servers[i])}',
                         textDirection: TextDirection.ltr,
                         maxLines: 2,
                         overflow: TextOverflow.ellipsis,
                       ),
-                      enabled: !busy,
+                      enabled: !_busy,
                       trailing: Row(
                         mainAxisSize: MainAxisSize.min,
                         children: [
                           IconButton(
-                            tooltip: 'Изменить сервер',
-                            icon: const Icon(Icons.edit_outlined),
-                            onPressed: busy
-                                ? null
-                                : () => showZeonDialog<void>(context, _ServerEditor(servers: servers, index: i)),
+                            tooltip: 'Параметры сервера',
+                            icon: const Icon(Icons.tune_rounded),
+                            onPressed: _busy ? null : () => _open(servers, index: i),
                           ),
                           IconButton(
                             tooltip: 'Удалить сервер',
-                            icon: Icon(Icons.delete_outline_rounded, color: Theme.of(context).colorScheme.error),
-                            onPressed: busy ? null : () => _delete(servers, i),
+                            icon: Icon(Icons.delete_outline_rounded, color: cs.error),
+                            onPressed: _busy || switching ? null : () => _delete(servers, i),
                           ),
                         ],
                       ),
-                      onTap: () => showZeonDialog<void>(context, _ServerEditor(servers: servers, index: i)),
+                      onTap: () => _open(servers, index: i),
                     ),
                 ],
-              ),
-              if (_deleting) const LinearProgressIndicator(),
-              const SettingsHint(
-                message:
-                    'В общем списке эти серверы отмечены как «Личный». Они хранятся только на этом устройстве и участвуют в автовыборе.',
               ),
             ],
           ],
@@ -140,44 +185,68 @@ class _PersonalServersPageState extends ConsumerState<PersonalServersPage> {
   }
 }
 
-class _ServerEditor extends ConsumerStatefulWidget {
-  const _ServerEditor({required this.servers, this.index, this.inline = false});
-
-  final List<PersonalServer> servers;
-  final int? index;
-  final bool inline;
+class _InlineError extends StatelessWidget {
+  const _InlineError(this.message);
+  final String message;
 
   @override
-  ConsumerState<_ServerEditor> createState() => _ServerEditorState();
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.only(top: 10),
+    child: Semantics(
+      liveRegion: true,
+      child: Text(
+        message,
+        style: Theme.of(context).textTheme.bodyMedium?.copyWith(color: Theme.of(context).colorScheme.error),
+      ),
+    ),
+  );
 }
 
-class _ServerEditorState extends ConsumerState<_ServerEditor> {
-  final _config = TextEditingController();
-  late final _name = TextEditingController(text: _initial?.name);
-  PersonalServer? get _initial => widget.index == null ? null : widget.servers[widget.index!];
-  bool _showConfig = false;
+enum _Step { input, review, rename }
+
+class _ServerSheet extends ConsumerStatefulWidget {
+  const _ServerSheet({required this.servers, this.initial});
+
+  final List<PersonalServer> servers;
+  final PersonalDraft? initial;
+
+  @override
+  ConsumerState<_ServerSheet> createState() => _ServerSheetState();
+}
+
+class _ServerSheetState extends ConsumerState<_ServerSheet> {
+  final _field = TextEditingController();
+  late PersonalDraft? _draft = widget.initial;
+  late _Step _step = _draft == null ? _Step.input : _Step.review;
   bool _busy = false;
   String? _error;
+  int _row = 0;
 
   @override
   void dispose() {
-    _config.dispose();
-    _name.dispose();
+    _field.dispose();
     super.dispose();
   }
 
-  Future<void> _paste() async {
-    try {
-      final value = (await Clipboard.getData(Clipboard.kTextPlain))?.text?.trim() ?? '';
-      if (!mounted || _busy) return;
-      if (value.isEmpty) {
-        setState(() => _error = 'В буфере обмена нет текста.');
-        return;
-      }
-      _config.text = value;
-      setState(() => _error = null);
-    } catch (_) {
-      if (mounted) setState(() => _error = 'Вставьте текст вручную.');
+  void _show(_Step step, {int row = 0}) {
+    FocusScope.of(context).unfocus();
+    _field.text = switch (step) {
+      _Step.rename => _draft!.server(row).name,
+      _Step.input => _draft?.server(row).source ?? '',
+      _Step.review => '',
+    };
+    setState(() {
+      _step = step;
+      _error = null;
+      _row = row;
+    });
+  }
+
+  void _back() {
+    if (_step == _Step.review || _draft == null) {
+      Navigator.of(context).pop();
+    } else {
+      _show(_Step.review);
     }
   }
 
@@ -189,29 +258,36 @@ class _ServerEditorState extends ConsumerState<_ServerEditor> {
       _error = null;
     });
     try {
-      final current = widget.servers;
-      final editing = _initial;
-      final incoming = editing != null && !_showConfig ? [editing] : PersonalServer.parse(_config.text);
-      if (incoming.length == 1 && (editing != null || _name.text.trim().isNotEmpty)) {
-        incoming[0] = incoming.single.renamed(_name.text);
-      } else if (incoming.length > 1 && _name.text.trim().isNotEmpty) {
-        throw const FormatException('Оставьте название пустым, чтобы добавить несколько серверов.');
+      final service = ref.read(personalServiceProvider);
+      if (_step == _Step.rename) {
+        _draft = _draft!.renamed(_row, _field.text);
+        _show(_Step.review);
+      } else if (_step == _Step.input) {
+        _draft = await service.prepare(widget.servers, _field.text, editedIndex: widget.initial?.editedIndex);
+        if (mounted) _show(_Step.review);
+      } else {
+        final draft = _draft!;
+        final notifications = ref.read(inAppNotificationControllerProvider);
+        await service.commit(draft);
+        notifications.showSuccessToast(
+          draft.editedIndex != null
+              ? 'Сервер изменён'
+              : draft.count == 1
+              ? 'Сервер добавлен'
+              : 'Добавлено серверов — ${draft.count}',
+        );
+        if (mounted) Navigator.of(context).pop();
       }
-      final updated = mergePersonalServers(current, incoming, replaceIndex: widget.index);
-      final count = updated.length - current.length;
-      final skipped = incoming.length - count;
-      final notifications = ref.read(inAppNotificationControllerProvider);
-      await ref.read(personalServiceProvider).save(current, updated, editedIndex: widget.index);
-      notifications.showSuccessToast(
-        editing != null
-            ? 'Сервер изменён'
-            : 'Добавлено серверов — $count${skipped > 0 ? '. Пропущено повторов — $skipped' : ''}',
-      );
-      if (mounted && !widget.inline) Navigator.of(context).pop();
-    } on FormatException catch (error) {
-      if (mounted) setState(() => _error = error.message);
-    } catch (_) {
-      if (mounted) setState(() => _error = 'Не удалось сохранить серверы. Повторите попытку.');
+    } catch (error) {
+      if (mounted) {
+        setState(
+          () => _error = error is FormatException
+              ? error.message
+              : _step == _Step.review
+              ? _saveError
+              : _checkingError,
+        );
+      }
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -219,107 +295,144 @@ class _ServerEditorState extends ConsumerState<_ServerEditor> {
 
   @override
   Widget build(BuildContext context) {
-    final editing = _initial;
     final status = ref.watch(connectionNotifierProvider).valueOrNull;
+    final draft = _draft;
+    final reviewing = _step == _Step.review && draft != null;
+    final unchanged = reviewing && draft.editedIndex != null && identical(draft, widget.initial);
+    final renaming = _step == _Step.rename;
+    final title = switch (_step) {
+      _Step.input => 'Конфигурация',
+      _Step.rename => 'Название',
+      _Step.review when unchanged => 'Сервер',
+      _Step.review when draft!.count > 1 => 'Проверено · ${draft.count}',
+      _Step.review => 'Проверено',
+    };
+    final action = switch (_step) {
+      _Step.input => 'Проверить',
+      _Step.rename => 'Готово',
+      _Step.review when unchanged => 'Изменить',
+      _Step.review when draft!.editedIndex != null => 'Сохранить',
+      _Step.review => 'Добавить',
+    };
+    final saving = reviewing && !unchanged;
+    return ZeonDialog(
+      canDismiss: !_busy,
+      title: Text(title),
+      icon: Icon(
+        saving
+            ? Icons.check_circle_outline_rounded
+            : renaming
+            ? Icons.edit_outlined
+            : Icons.dns_outlined,
+      ),
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          if (reviewing) ...[
+            for (var i = 0; i < draft.count; i++) ...[
+              if (i > 0) const Divider(height: 24),
+              _ServerSummary(
+                key: ObjectKey(draft.server(i)),
+                draft: draft,
+                row: i,
+                rename: _busy ? null : () => _show(_Step.rename, row: i),
+              ),
+            ],
+            if (draft.skipped > 0) Text('Пропущено повторов — ${draft.skipped}.'),
+            if (saving && (status?.isConnected ?? false)) const Text('VPN переподключится.'),
+          ] else
+            TextField(
+              key: ValueKey(_step),
+              controller: _field,
+              enabled: !_busy,
+              autofocus: true,
+              autocorrect: false,
+              enableSuggestions: false,
+              enableIMEPersonalizedLearning: false,
+              textDirection: renaming ? null : TextDirection.ltr,
+              keyboardType: renaming ? TextInputType.text : TextInputType.multiline,
+              minLines: renaming ? 1 : 3,
+              maxLines: renaming ? 1 : 6,
+              maxLength: renaming ? PersonalServer.maxNameLength : null,
+              textInputAction: renaming ? TextInputAction.done : TextInputAction.newline,
+              onSubmitted: renaming ? (_) => _submit() : null,
+              onChanged: (_) {
+                if (_error != null) setState(() => _error = null);
+              },
+              decoration: InputDecoration(
+                hintText: renaming ? 'Название сервера' : 'vless://… или JSON',
+                border: const OutlineInputBorder(),
+              ),
+            ),
+          if (_error != null) _InlineError(_error!),
+        ],
+      ),
+      actions: [
+        TextButton(onPressed: _busy ? null : _back, child: Text(unchanged ? 'Закрыть' : 'Отмена')),
+        TextButton(
+          onPressed: _busy || (saving && (status?.isSwitching ?? false))
+              ? null
+              : unchanged
+              ? () => _show(_Step.input)
+              : _submit,
+          child: _busy ? _spinner : Text(action),
+        ),
+      ],
+    );
+  }
+}
+
+class _ServerSummary extends StatefulWidget {
+  const _ServerSummary({super.key, required this.draft, required this.row, required this.rename});
+
+  final PersonalDraft draft;
+  final int row;
+  final VoidCallback? rename;
+
+  @override
+  State<_ServerSummary> createState() => _ServerSummaryState();
+}
+
+class _ServerSummaryState extends State<_ServerSummary> {
+  bool _expanded = false;
+
+  @override
+  Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final disabled = _busy || (status?.isSwitching ?? false);
-    final action = _busy
-        ? const SizedBox.square(dimension: 22, child: CircularProgressIndicator(strokeWidth: 2))
-        : Text(editing == null ? 'Добавить' : 'Сохранить');
-    final fields = Column(
+    final server = widget.draft.server(widget.row);
+    return Column(
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        if (editing == null || _showConfig) ...[
-          Text(_notice, style: theme.textTheme.bodyMedium),
-          const SizedBox(height: 12),
-          TextField(
-            controller: _config,
-            enabled: !_busy,
-            autocorrect: false,
-            enableSuggestions: false,
-            enableIMEPersonalizedLearning: false,
-            textDirection: TextDirection.ltr,
-            keyboardType: TextInputType.multiline,
-            minLines: 3,
-            maxLines: 6,
-            onChanged: (_) {
-              if (_error != null) setState(() => _error = null);
-            },
-            decoration: const InputDecoration(
-              labelText: 'Конфигурация',
-              hintText: 'vless://…  или  { … }',
-              alignLabelWithHint: true,
-              border: OutlineInputBorder(),
-            ),
-          ),
-          Align(
-            alignment: AlignmentDirectional.centerEnd,
-            child: TextButton.icon(
-              onPressed: _busy ? null : _paste,
-              icon: const Icon(Icons.content_paste_rounded, size: 19),
-              label: const Text('Вставить'),
-            ),
-          ),
-          if (editing == null)
-            Text('Несколько ссылок VLESS вставляйте по одной на строку.', style: theme.textTheme.bodySmall),
-        ] else ...[
-          Text(
-            '${editing.protocol.toUpperCase()} · ${editing.host}:${editing.port}',
-            style: theme.textTheme.bodyMedium,
-          ),
-          Align(
-            alignment: AlignmentDirectional.centerStart,
-            child: TextButton.icon(
-              icon: const Icon(Icons.visibility_outlined),
-              onPressed: _busy
-                  ? null
-                  : () {
-                      _config.text = editing.source;
-                      setState(() => _showConfig = true);
-                    },
-              label: const Text('Показать и изменить конфигурацию'),
-            ),
-          ),
-        ],
-        const SizedBox(height: 16),
-        TextField(
-          controller: _name,
-          enabled: !_busy,
-          maxLength: PersonalServer.maxNameLength,
-          textInputAction: TextInputAction.done,
-          onChanged: (_) {
-            if (_error != null) setState(() => _error = null);
-          },
-          decoration: InputDecoration(
-            labelText: editing == null ? 'Название (необязательно)' : 'Название',
-            border: const OutlineInputBorder(),
+        Row(
+          children: [
+            Expanded(child: Text(server.name, style: theme.textTheme.titleMedium)),
+            IconButton(tooltip: 'Переименовать', icon: const Icon(Icons.edit_outlined), onPressed: widget.rename),
+          ],
+        ),
+        Text(_address(server), textDirection: TextDirection.ltr, style: theme.textTheme.bodyMedium),
+        const SizedBox(height: 6),
+        Text(widget.draft.protocol(widget.row), style: theme.textTheme.bodySmall),
+        const SizedBox(height: 8),
+        Align(
+          alignment: AlignmentDirectional.centerStart,
+          child: TextButton.icon(
+            onPressed: () => setState(() => _expanded = !_expanded),
+            label: Text(_expanded ? 'Скрыть параметры' : 'Все параметры'),
+            icon: Icon(_expanded ? Icons.expand_less_rounded : Icons.expand_more_rounded),
           ),
         ),
-        if (status?.isConnected ?? false) Text(_reconnect, style: theme.textTheme.bodySmall),
-        if (_error != null)
-          Semantics(
-            liveRegion: true,
-            child: Text(_error!, style: theme.textTheme.bodyMedium?.copyWith(color: theme.colorScheme.error)),
+        if (_expanded)
+          Container(
+            decoration: BoxDecoration(color: theme.colorScheme.surface, borderRadius: BorderRadius.circular(14)),
+            padding: const EdgeInsets.all(12),
+            child: SelectableText(
+              widget.draft.parameters(widget.row),
+              textDirection: TextDirection.ltr,
+              style: TextStyle(fontFamily: 'monospace', fontSize: 13, height: 1.5, color: theme.colorScheme.onSurface),
+            ),
           ),
-        if (widget.inline) ...[
-          const SizedBox(height: 16),
-          FilledButton(
-            style: FilledButton.styleFrom(minimumSize: const Size(48, 50)),
-            onPressed: disabled ? null : _submit,
-            child: action,
-          ),
-        ],
-      ],
-    );
-    if (widget.inline) return fields;
-    return ZeonDialog(
-      title: Text(editing == null ? 'Добавить сервер' : 'Изменить сервер'),
-      canDismiss: !_busy,
-      content: fields,
-      actions: [
-        TextButton(onPressed: _busy ? null : () => Navigator.of(context).pop(), child: const Text('Отмена')),
-        TextButton(onPressed: disabled ? null : _submit, child: action),
       ],
     );
   }

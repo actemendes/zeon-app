@@ -9,7 +9,6 @@ import 'package:zeon/features/profile/notifier/active_profile_notifier.dart';
 import 'package:zeon/features/profile/personal/personal_profile.dart';
 import 'package:zeon/features/profile/personal/personal_server.dart';
 import 'package:zeon/features/proxy/data/proxy_selection_persistence.dart';
-import 'package:zeon/features/settings/data/config_option_data_providers.dart';
 import 'package:zeon/zeoncore/zeon_core_service_provider.dart';
 
 final personalServiceProvider = Provider(PersonalServersService.new);
@@ -60,6 +59,53 @@ List<PersonalServer> mergePersonalServers(
   return result;
 }
 
+/// Only the edited server(s) are visible in the review sheet. No subscription
+/// data is read here, and nothing is persisted until the user confirms.
+final class PersonalDraft {
+  PersonalDraft._(this._previous, this._next, this._outbounds, this.editedIndex, this.skipped);
+
+  final List<PersonalServer> _previous;
+  final List<PersonalServer> _next;
+  final List<Map<String, dynamic>> _outbounds;
+  final int? editedIndex;
+  final int skipped;
+
+  int get count => editedIndex == null ? _next.length - _previous.length : 1;
+  int _index(int row) {
+    RangeError.checkValidIndex(row, this, 'row', count);
+    return (editedIndex ?? _previous.length) + row;
+  }
+
+  PersonalServer server(int row) => _next[_index(row)];
+
+  String parameters(int row) {
+    final node = _outbounds[_index(row)];
+    return const JsonEncoder.withIndent('  ').convert({...node, 'tag': server(row).name});
+  }
+
+  String protocol(int row) {
+    final node = _outbounds[_index(row)];
+    final tls = node['tls'];
+    final transport = node['transport'];
+    final parts = [
+      server(row).protocol.toUpperCase(),
+      if (transport is Map && transport['type'] is String) (transport['type'] as String).toUpperCase(),
+      if (tls is Map && tls['enabled'] == true)
+        if (tls['reality'] is Map && (tls['reality'] as Map)['enabled'] == true) 'Reality' else 'TLS',
+    ];
+    return parts.join(' · ');
+  }
+
+  PersonalDraft renamed(int row, String name) {
+    final index = _index(row);
+    final updated = server(row).renamed(name);
+    final next = mergePersonalServers(_next, [updated], replaceIndex: index);
+    final nodes = [..._outbounds];
+    nodes[index] = {...nodes[index], 'tag': personalServerTag(updated.name)};
+    return PersonalDraft._(_previous, next, nodes, editedIndex, skipped);
+  }
+}
+
 class PersonalServersService {
   PersonalServersService(this.ref);
 
@@ -68,14 +114,11 @@ class PersonalServersService {
 
   Future<List<Map<String, dynamic>>> _validatedOutbounds(List<PersonalServer> servers) async {
     if (servers.isEmpty) return const [];
-    final options = ref.read(configOptionRepositoryProvider).fullOptionsOverrided(null);
     final core = ref.read(zeonCoreServiceProvider);
     final input = servers.map((server) => server.coreInput).join('\n');
     const failure = FormatException('Ядро не приняло конфигурацию. Проверьте параметры сервера.');
-    final result = await core
-        .changeOptions(options.getOrElse((_) => throw failure))
-        .flatMap((_) => core.validateConfigContent(input, false))
-        .run();
+    // Parse only. Opening a preview must not change the running VPN's options.
+    final result = await core.validateConfigContent(input, false).run();
     final config = result.getOrElse((_) => throw failure);
     final dynamic decoded;
     try {
@@ -103,17 +146,49 @@ class PersonalServersService {
     ];
   }
 
-  Future<void> save(List<PersonalServer> previous, List<PersonalServer> next, {int? editedIndex}) async {
+  Future<PersonalDraft> prepare(List<PersonalServer> current, String input, {int? editedIndex}) async {
+    final incoming = PersonalServer.parse(input);
+    final next = mergePersonalServers(current, incoming, replaceIndex: editedIndex);
+    final skipped = editedIndex == null ? incoming.length - (next.length - current.length) : 0;
+    final nodes = await _validatedOutbounds(next);
+    return PersonalDraft._(current, next, nodes, editedIndex, skipped);
+  }
+
+  Future<PersonalBundle> _readCurrent(List<PersonalServer> current) async {
+    final saved = await ref.read(profileConfigStoreProvider).readPersonal();
+    if (saved.outbounds.length != current.length || !listEquals(saved.sources, current.map((s) => s.source).toList())) {
+      ref.invalidate(personalServersProvider);
+      throw const FormatException('Список изменился. Откройте его снова.');
+    }
+    return saved;
+  }
+
+  Future<PersonalDraft> inspect(List<PersonalServer> current, int index) async {
+    final stored = await _readCurrent(current);
+    return PersonalDraft._(current, current, stored.outbounds, index, 0);
+  }
+
+  Future<void> delete(List<PersonalServer> current, int index) async {
+    final stored = await _readCurrent(current);
+    final next = [...current]..removeAt(index);
+    final nodes = [...stored.outbounds]..removeAt(index);
+    await _save(current, next, nodes);
+  }
+
+  Future<void> commit(PersonalDraft draft) =>
+      _save(draft._previous, draft._next, draft._outbounds, editedIndex: draft.editedIndex);
+
+  Future<void> _save(
+    List<PersonalServer> previous,
+    List<PersonalServer> next,
+    List<Map<String, dynamic>> outbounds, {
+    int? editedIndex,
+  }) async {
     if (_busy) throw const FormatException('Дождитесь сохранения.');
     _busy = true;
     try {
       final store = ref.read(profileConfigStoreProvider);
-      final before = await store.readPersonal();
-      if (!listEquals(before.sources, previous.map((s) => s.source).toList())) {
-        ref.invalidate(personalServersProvider);
-        throw const FormatException('Список изменился. Откройте его снова.');
-      }
-      final outbounds = await _validatedOutbounds(next);
+      final before = await _readCurrent(previous);
       final active = await ref.read(activeProfileProvider.future);
       if (ref.read(connectionNotifierProvider).valueOrNull?.isSwitching ?? false) {
         throw const FormatException('Дождитесь завершения переключения VPN.');

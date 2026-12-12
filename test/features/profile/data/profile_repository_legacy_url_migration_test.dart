@@ -1,8 +1,10 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:dio/dio.dart';
 import 'package:drift/drift.dart' hide isNull;
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -17,6 +19,7 @@ import 'package:zeon/features/profile/data/profile_path_resolver.dart';
 import 'package:zeon/features/profile/data/profile_repository.dart';
 import 'package:zeon/features/profile/model/profile_entity.dart';
 import 'package:zeon/features/profile/model/profile_sort_enum.dart';
+import 'package:zeon/features/profile/personal/personal_profile.dart';
 import 'package:zeon/features/route_rules/data/managed_rule_set.dart';
 import 'package:zeon/features/route_rules/data/managed_rule_set_sync.dart';
 import 'package:zeon/features/settings/data/config_option_repository.dart';
@@ -24,6 +27,8 @@ import 'package:zeon/zeoncore/core_interface/core_interface.dart';
 import 'package:zeon/zeoncore/zeon_core_service.dart';
 
 void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+
   const legacyUrl = 'https://130.49.151.173/subscription/fixture';
   const canonicalUrl = 'https://api.zeon-vps.online/subscription/fixture';
   const cachedConfig = '{"cached":true}';
@@ -39,6 +44,7 @@ void main() {
   Future<ProfileRepositoryImpl> createRepository({
     required bool failDownload,
     bool invalidMetadata = false,
+    ProfileConfigStore? persistedStore,
     Future<void> Function()? refreshHomeTip,
   }) async {
     final pathResolver = ProfilePathResolver(Directory('${root.path}/work'), Directory('${root.path}/temp'));
@@ -60,7 +66,7 @@ void main() {
         getConfigOptions: () => throw StateError('config options are not used when validation is disabled'),
       ),
       profileParser: parser,
-      profileConfigStore: configStore,
+      profileConfigStore: persistedStore ?? configStore,
       managedRuleSetSyncService: ManagedRuleSetSyncService(
         remoteDataSource: ruleSetRemote,
         store: ManagedRuleSetStore(directory: Directory('${root.path}/rules')),
@@ -112,6 +118,59 @@ void main() {
     expect(configStore.contents['profile-id'], isNot(cachedConfig));
     expect(configStore.lastWrittenProfileId, 'profile-id');
     expect(_RecordingDioHttpClient.lastCreated.requests, [canonicalUrl]);
+  });
+
+  test('free, paid and expired refreshes preserve the encrypted personal pool across restarts', () async {
+    FlutterSecureStorage.setMockInitialValues({});
+    final paths = ProfilePathResolver(Directory('${root.path}/work'), Directory('${root.path}/temp'));
+    ProfileConfigStore openStore() => ProfileConfigStore(pathResolver: paths, preferences: preferences);
+    final store = openStore();
+    final repository = await createRepository(failDownload: false, persistedStore: store);
+    await store.init();
+    const id = 'profile-id';
+    const source = 'vless://00000000-0000-4000-8000-000000000001@home.example:443#Home';
+    final home = {'type': 'vless', 'tag': personalServerTag('Home'), 'server': 'home.example', 'server_port': 443};
+    await store.writePersonal((sources: [source], outbounds: [home]));
+    await store.write(id, '{"outbounds":[]}');
+
+    final client = _RecordingDioHttpClient.lastCreated;
+    final runtime = paths.runtimeConnectionFile(id);
+    final now = DateTime.now().toUtc();
+    for (final paid in [false, true, true, false]) {
+      final managed = [
+        {'type': 'vless', 'tag': 'Free', 'server': 'free.example', 'server_port': 443},
+        if (paid) {'type': 'vless', 'tag': 'Premium', 'server': 'paid.example', 'server_port': 443},
+      ];
+      client.body = jsonEncode({
+        'outbounds': managed,
+        'ok24_meta': {
+          'status': paid ? 'active' : 'inactive',
+          'expires_at': now.add(Duration(days: paid ? 30 : -1)).toIso8601String(),
+        },
+      });
+      // The fixture supplies a generated config. Use the real parser, repository,
+      // encryption and runtime file projection without starting the native core.
+      final refresh = await repository
+          .upsertRemote(dataSource.current.url!, validateConfigOnImport: false, syncManagedRouting: false)
+          .run();
+      expect(refresh.isRight(), isTrue);
+      expect(dataSource.current.expire!.isAfter(now), paid);
+      expect((jsonDecode(await store.read(id)) as Map)['outbounds'], managed);
+      if (client.requests.length == 1) {
+        expect(await runtime.exists(), isFalse);
+        await store.createRuntimeConnectionFile(id);
+      }
+      expect((jsonDecode(await runtime.readAsString()) as Map)['outbounds'], [...managed, home]);
+      expect((await store.readPersonal()).sources, [source]);
+    }
+
+    final reopened = openStore();
+    await reopened.init();
+    await reopened.createRuntimeConnectionFile(id);
+    final restored = jsonDecode(await runtime.readAsString()) as Map;
+    expect((restored['outbounds'] as List).last, home);
+    await reopened.delete(id);
+    expect((await reopened.readPersonal()).sources, [source]);
   });
 
   test('successful subscription refresh starts tips without waiting for the tips service', () async {
@@ -205,6 +264,7 @@ class _RecordingDioHttpClient extends DioHttpClient {
   static late _RecordingDioHttpClient lastCreated;
   final bool failDownload;
   final bool invalidMetadata;
+  String body = '{"outbounds":[]}';
   final List<String> requests = <String>[];
   final List<bool> proxyOnlyValues = <bool>[];
 
@@ -231,7 +291,7 @@ class _RecordingDioHttpClient extends DioHttpClient {
         error: const SocketException('offline'),
       );
     }
-    await File(path).writeAsString('{"outbounds":[]}');
+    await File(path).writeAsString(body);
     return Response<dynamic>(
       requestOptions: request,
       statusCode: HttpStatus.ok,
