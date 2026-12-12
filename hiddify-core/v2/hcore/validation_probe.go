@@ -4,15 +4,20 @@ package hcore
 
 import (
 	"context"
+	"crypto/tls"
+	"errors"
 	"fmt"
 	"net"
 	"net/http"
+	"net/http/httptrace"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/hiddify/hiddify-core/v2/hcommon"
 	"github.com/sagernet/sing-box/adapter"
 	M "github.com/sagernet/sing/common/metadata"
+	"github.com/sagernet/ws"
 )
 
 // Use the running Android core's actual leaf, with no monitor cache, group
@@ -24,9 +29,11 @@ func androidValidationProbe(ctx context.Context, tag string) *hcommon.Response {
 	}
 	start := time.Now()
 	stage := "unavailable"
+	var phase atomic.Value
+	phase.Store("setup")
 	result := func(status int) *hcommon.Response {
 		return &hcommon.Response{Code: hcommon.ResponseCode_OK, Message: fmt.Sprintf(
-			`{"status":%d,"elapsed_ms":%d,"stage":"%s"}`, status, time.Since(start).Milliseconds(), stage)}
+			`{"status":%d,"elapsed_ms":%d,"stage":"%s","phase":"%s"}`, status, time.Since(start).Milliseconds(), stage, phase.Load())}
 	}
 	box := static.Box()
 	if box == nil || leaf == "" {
@@ -41,6 +48,22 @@ func androidValidationProbe(ctx context.Context, tag string) *hcommon.Response {
 	}
 	ctx, cancel := context.WithTimeout(ctx, 8*time.Second)
 	defer cancel()
+	// Some transports return a lazy stream. "target_tls" means that the
+	// HTTP client attempted its handshake, not that the proxy accepted it.
+	ctx = httptrace.WithClientTrace(ctx, &httptrace.ClientTrace{
+		TLSHandshakeStart: func() { phase.Store("target_tls") },
+		TLSHandshakeDone: func(_ tls.ConnectionState, err error) {
+			if err == nil {
+				phase.Store("request")
+			}
+		},
+		WroteRequest: func(info httptrace.WroteRequestInfo) {
+			if info.Err == nil {
+				phase.Store("response")
+			}
+		},
+		GotFirstResponseByte: func() { phase.Store("headers") },
+	})
 	request, err := http.NewRequestWithContext(ctx, http.MethodGet, "https://cp.cloudflare.com/generate_204", nil)
 	if err != nil {
 		return result(0)
@@ -48,6 +71,7 @@ func androidValidationProbe(ctx context.Context, tag string) *hcommon.Response {
 	transport := &http.Transport{
 		DisableKeepAlives: true,
 		DialContext: func(ctx context.Context, _, addr string) (net.Conn, error) {
+			phase.Store("outbound")
 			return outbound.DialContext(ctx, "tcp", M.ParseSocksaddr(addr))
 		},
 	}
@@ -63,9 +87,15 @@ func androidValidationProbe(ctx context.Context, tag string) *hcommon.Response {
 				break
 			}
 		}
+		var upgrade ws.StatusError
+		if errors.As(err, &upgrade) && upgrade >= 100 && upgrade <= 599 {
+			phase.Store("ws_upgrade")
+			stage = fmt.Sprintf("ws_%d", upgrade)
+		}
 		return result(0)
 	}
 	response.Body.Close()
+	phase.Store("complete")
 	stage = "http"
 	return result(response.StatusCode)
 }

@@ -154,6 +154,16 @@ class _AndroidRuntimeHarness {
         key: preferences.getString(key),
     };
     final ready = File('${directory.path}/android-runtime-ready.txt');
+    var observationSeconds = 30;
+    final observation = File('${directory.path}/android-runtime-hold-seconds.txt');
+    if (snapshot && await observation.exists()) {
+      final seconds = int.tryParse((await observation.readAsString()).trim());
+      await observation.delete();
+      if (seconds == null || seconds < 30 || seconds > 1200) {
+        throw StateError('Invalid observation duration');
+      }
+      observationSeconds = seconds;
+    }
     String? importedId;
     try {
       _event('subscription_import_started');
@@ -208,7 +218,7 @@ class _AndroidRuntimeHarness {
         if (++passed == 1) {
           // Allow a second Android UID to independently check the live VPN.
           await ready.writeAsString('ready', flush: true);
-          await Future<void>.delayed(const Duration(seconds: 30));
+          await Future<void>.delayed(Duration(seconds: observationSeconds));
           await ready.delete();
         }
         if (passed == 2) break;
@@ -284,6 +294,7 @@ class _AndroidRuntimeHarness {
             'http_status': status,
             'elapsed_ms': elapsed,
             'stage': measurement['stage'],
+            'phase': measurement['phase'],
             'type': groups.items
                 .firstWhere((group) => group.tag == groupTag)
                 .items
