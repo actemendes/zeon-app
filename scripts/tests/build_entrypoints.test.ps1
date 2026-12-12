@@ -263,6 +263,7 @@ Assert-True -Condition $runtimeHarness.Contains('connectionNotifierProvider.noti
 Assert-True -Condition ($runtimeHarness -notmatch '(?i)sendkeys|findwindow|pyautogui|\.click\(') -Message "Runtime harness must not contain UI automation"
 
 $windowsPackager = Get-Content -LiteralPath (Join-Path $scriptDir "package_windows_installers.ps1") -Raw
+Assert-True -Condition ($windowsPackager -match '(?s)\$excludeDirs\s*=\s*@\([^)]*"\.claude"') -Message "Installer staging must exclude nested Claude worktrees"
 Assert-True -Condition $windowsPackager.Contains('[System.IO.Path]::GetTempPath()') -Message "Windows packaging needs a portable CI temp fallback"
 Assert-True -Condition (-not $windowsPackager.Contains('cmd /c')) -Message "Windows packaging must invoke robocopy directly"
 Assert-True -Condition $windowsPackager.Contains('ZEON-Windows-Setup-x64-unsigned.exe') -Message "Unsigned EXE packaging must use a distinct artifact name"

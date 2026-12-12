@@ -509,6 +509,7 @@ function New-IsolatedWorkspace {
 
     $excludeDirs = @(
         ".git",
+        ".claude",
         ".dart_tool",
         "build",
         "dist",
