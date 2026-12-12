@@ -37,6 +37,7 @@ func VlessSingbox(vlessURL string) (*T.Outbound, error) {
 			Flow:                        decoded["flow"],
 			OutboundTLSOptionsContainer: tlsOptions,
 			Transport:                   transportOptions,
+			XrayHello:                   decoded["xrayhello"],
 			Multiplex:                   getMuxOptions(decoded),
 		},
 	}, nil

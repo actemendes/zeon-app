@@ -186,6 +186,35 @@ void main() {
     expect(result.last.queryParameters['authority'], 'edge.example:8443');
   });
 
+  test('provider ClientHello settings are scoped to supported VLESS TLS streams', () {
+    Uri imported(String network, Map<String, Object> settings, {bool chained = false}) {
+      final layer = {'type': 'fragment', 'settings': settings};
+      final outbound = proxy('proxy')
+        ..['streamSettings'] = {
+          'network': network,
+          'security': 'tls',
+          'tlsSettings': {'serverName': 'edge.example'},
+          'finalmask': {
+            'tcp': [layer, if (chained) layer],
+          },
+        };
+      return Uri.parse(ProfileParser.normalizeContentForCoreImport(jsonEncode([
+        {
+          'remarks': 'Fixture',
+          'outbounds': [outbound],
+        },
+      ])));
+    }
+
+    final hello = {'packets': 'tlshello', 'length': '10-20', 'delay': '0'};
+    expect(imported('grpc', hello).queryParameters['xrayHello'], '10-20,0');
+    expect(imported('ws', {...hello, 'maxSplit': 3}).queryParameters['xrayHello'], '10-20,0,3');
+    expect(imported('tcp', hello).queryParameters['xrayHello'], isNull);
+    expect(imported('grpc', hello, chained: true).queryParameters['xrayHello'], isNull);
+    expect(imported('grpc', {...hello, 'length': '0'}).queryParameters['xrayHello'], isNull);
+    expect(imported('ws', {...hello, 'delay': '99999'}).queryParameters['xrayHello'], isNull);
+  });
+
   test('whole-certificate pins survive Xray TLS import without an insecure fallback', () {
     final compact = List.filled(32, 'af').join();
     final separated = List.filled(32, 'A0').join(':');

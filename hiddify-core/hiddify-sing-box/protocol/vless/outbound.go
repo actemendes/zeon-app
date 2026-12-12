@@ -3,12 +3,14 @@ package vless
 import (
 	"context"
 	"net"
+	"strings"
 
 	"github.com/sagernet/sing-box/adapter"
 	"github.com/sagernet/sing-box/adapter/outbound"
 	"github.com/sagernet/sing-box/common/dialer"
 	"github.com/sagernet/sing-box/common/mux"
 	"github.com/sagernet/sing-box/common/tls"
+	tf "github.com/sagernet/sing-box/common/tlsfragment"
 	C "github.com/sagernet/sing-box/constant"
 	"github.com/sagernet/sing-box/log"
 	"github.com/sagernet/sing-box/option"
@@ -43,6 +45,19 @@ type Outbound struct {
 	xudp            bool
 }
 
+type helloDialer struct {
+	N.Dialer
+	hello *tf.Hello
+}
+
+func (d *helloDialer) DialContext(ctx context.Context, network string, server M.Socksaddr) (net.Conn, error) {
+	conn, err := d.Dialer.DialContext(ctx, network, server)
+	if err != nil || N.NetworkName(network) != N.NetworkTCP {
+		return conn, err
+	}
+	return d.hello.Wrap(conn), nil
+}
+
 func NewOutbound(ctx context.Context, router adapter.Router, logger log.ContextLogger, tag string, options option.VLESSOutboundOptions) (adapter.Outbound, error) {
 	outboundDialer, err := dialer.New(ctx, options.DialerOptions, options.ServerIsDomain())
 	if err != nil {
@@ -70,6 +85,16 @@ func NewOutbound(ctx context.Context, router adapter.Router, logger log.ContextL
 		outbound.tlsDialer = tls.NewDialer(outboundDialer, outbound.tlsConfig)
 	}
 	if options.Transport != nil {
+		if options.XrayHello != "" && options.TLS != nil && options.TLS.Enabled && options.TLS.Reality == nil &&
+			(options.Transport.Type == C.V2RayTransportTypeGRPC || options.Transport.Type == C.V2RayTransportTypeWebsocket) {
+			size, rest, _ := strings.Cut(options.XrayHello, ",")
+			delay, limit, _ := strings.Cut(rest, ",")
+			hello, err := tf.ParseHello(size, delay, limit)
+			if err != nil {
+				return nil, err
+			}
+			outbound.dialer = &helloDialer{Dialer: outbound.dialer, hello: hello}
+		}
 		outbound.transport, err = v2ray.NewClientTransport(ctx, outbound.dialer, outbound.serverAddr, common.PtrValueOrDefault(options.Transport), outbound.tlsConfig)
 		if err != nil {
 			return nil, E.Cause(err, "create client transport: ", options.Transport.Type)

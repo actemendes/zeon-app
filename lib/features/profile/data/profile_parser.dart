@@ -818,6 +818,38 @@ class ProfileParser {
     return uri.toString();
   }
 
+  // Only a single TLS ClientHello layer can be represented here. Never
+  // flatten a chain or apply a different setting to REALITY.
+  static String? _helloFragment(Map<String, dynamic> stream) {
+    final layers = _asMap(stream['finalmask'])?['tcp'];
+    if (layers is! List || layers.length != 1) return null;
+    final layer = _asMap(layers.single);
+    final config = _asMap(layer?['settings']);
+    if (layer?['type'] != 'fragment' || config == null || config['packets'] != 'tlshello') return null;
+    String? range(String key, int min, int max) {
+      final values = config['${key}s'];
+      if (values != null && (values is! List || values.length != 1)) return null;
+      final field = values is List ? values.single : config[key];
+      if (field == null && key == 'delay') return '0';
+      if (field is! String && field is! int) return null;
+      final text = field.toString();
+      if (!RegExp(r'^[0-9]{1,5}(-[0-9]{1,5})?$').hasMatch(text)) return null;
+      final parts = text.split('-').map(int.parse);
+      if (parts.first < min || parts.first > parts.last || parts.last > max) return null;
+      return text;
+    }
+
+    final length = range('length', 1, 16384);
+    final delay = range('delay', 0, 100);
+    if (length == null || delay == null) return null;
+    final limit = config['maxSplit']?.toString() ?? '';
+    if (limit.isNotEmpty && limit != '0') {
+      if (!RegExp(r'^[0-9]{1,5}$').hasMatch(limit) || int.parse(limit) < 2 || int.parse(limit) > 16384) return null;
+      return '$length,$delay,$limit';
+    }
+    return '$length,$delay';
+  }
+
   static Map<String, String> _xrayTransportParams(Map<String, dynamic> outbound) {
     final params = <String, String>{};
     final stream = _asMap(outbound["streamSettings"]);
@@ -831,6 +863,10 @@ class ProfileParser {
     final network = _stringValue(stream["network"])?.toLowerCase();
     if (network != null && network.isNotEmpty && network != "tcp") {
       params["type"] = network;
+    }
+    if (outbound['protocol'] == 'vless' && security == 'tls' && (network == 'ws' || network == 'grpc')) {
+      final fragment = _helloFragment(stream);
+      if (fragment != null) params['xrayHello'] = fragment;
     }
 
     final tlsSettings = _asMap(stream["tlsSettings"]);
