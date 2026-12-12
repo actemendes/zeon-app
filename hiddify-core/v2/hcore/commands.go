@@ -292,6 +292,9 @@ func (h *HiddifyInstance) SelectOutbound(in *SelectOutboundRequest) (*hcommon.Re
 }
 
 func (s *CoreService) UrlTest(ctx context.Context, in *UrlTestRequest) (*hcommon.Response, error) {
+	if response := androidValidationProbe(ctx, in.GetTag()); response != nil {
+		return response, nil
+	}
 	return static.UrlTest(in)
 }
 
