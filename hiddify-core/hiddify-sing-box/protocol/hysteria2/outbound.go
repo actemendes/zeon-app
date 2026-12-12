@@ -2,6 +2,8 @@ package hysteria2
 
 import (
 	"context"
+	"errors"
+	"io"
 	"net"
 	"os"
 	"time"
@@ -90,11 +92,30 @@ func NewOutbound(ctx context.Context, router adapter.Router, logger log.ContextL
 	}, nil
 }
 
+type streamConn struct{ net.Conn }
+
+func (c *streamConn) Upstream() any { return c.Conn }
+
+func (c *streamConn) Read(p []byte) (int, error) {
+	n, err := c.Conn.Read(p)
+	// sing-quic wraps even a clean FIN. When the last data and FIN arrive
+	// together, crypto/tls needs the exact io.EOF sentinel to consume the
+	// buffered record. Do not turn stream resets or auth errors into EOF.
+	if n > 0 && errors.Unwrap(err) == io.EOF {
+		return n, io.EOF
+	}
+	return n, err
+}
+
 func (h *Outbound) DialContext(ctx context.Context, network string, destination M.Socksaddr) (net.Conn, error) {
 	switch N.NetworkName(network) {
 	case N.NetworkTCP:
 		h.logger.InfoContext(ctx, "outbound connection to ", destination)
-		return h.client.DialConn(ctx, destination)
+		conn, err := h.client.DialConn(ctx, destination)
+		if err != nil {
+			return nil, err
+		}
+		return &streamConn{conn}, nil
 	case N.NetworkUDP:
 		conn, err := h.ListenPacket(ctx, destination)
 		if err != nil {
