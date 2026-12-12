@@ -26,7 +26,10 @@ part 'config_option_notifier.g.dart';
 class ConfigOptionNotifier extends _$ConfigOptionNotifier with AppLogger {
   @override
   Future<bool> build() async {
-    ref.onDispose(() => _restartTimer?.cancel());
+    ref.onDispose(() {
+      _restartTimer?.cancel();
+      _restartTimer = null;
+    });
     ref.listen(ConfigOptions.singboxConfigOptions, (previous, next) {
       if (previous == null || next == previous) return;
       if (previous.blockAds != next.blockAds) _verifyAdsCacheBeforeRestart = true;
@@ -70,31 +73,28 @@ class ConfigOptionNotifier extends _$ConfigOptionNotifier with AppLogger {
     _restartTimer = Timer(delay, _restartIfNeeded);
   }
 
-  Future<void> _restartIfNeeded() async {
+  bool _readyForRestart() {
     final connection = ref.read(connectionNotifierProvider);
-    final isSwitching = switch (connection) {
-      AsyncData(value: final value) => value.isSwitching,
-      _ => false,
-    };
-    if (isSwitching) {
+    final status = connection.asData?.value;
+    if (connection.isLoading || status?.isSwitching == true) {
       _scheduleRestart(delay: const Duration(milliseconds: 250));
-      return;
+      return false;
     }
 
-    final isConnected = switch (connection) {
-      AsyncData(value: final value) => value.isConnected,
-      _ => false,
-    };
-    if (!isConnected) {
+    if (status?.isConnected != true) {
       _forceRestart = false;
       _verifyAdsCacheBeforeRestart = false;
-      return;
+      return false;
     }
+    return true;
+  }
 
+  Future<void> _restartIfNeeded() async {
+    if (!_readyForRestart()) return;
+    final request = _restartTimer;
     final repository = ref.read(connectionRepositoryProvider);
     final nextOptions = ref.read(ConfigOptions.singboxConfigOptions);
     if (!_forceRestart && nextOptions == repository.configOptionsSnapshot) return;
-    _forceRestart = false;
 
     if (_verifyAdsCacheBeforeRestart) {
       _verifyAdsCacheBeforeRestart = false;
@@ -112,17 +112,22 @@ class ConfigOptionNotifier extends _$ConfigOptionNotifier with AppLogger {
       } on Object catch (error, stackTrace) {
         loggy.warning('failed to verify managed ads cache before restart', error, stackTrace);
       }
+      if (!identical(request, _restartTimer)) return;
       if (!hasManagedAds) {
         loggy.warning('managed ads active/LKG is unavailable; restart will use embedded ads fallback');
       }
     }
 
+    // Network re-verification may start during either read. A restart while
+    // switching is ignored by ConnectionNotifier, so defer the latest request.
+    final activeProfile = await ref.read(activeProfileProvider.future);
+    if (!identical(request, _restartTimer) || !_readyForRestart()) return;
+    _forceRestart = false;
     loggy.debug("config options changed, restarting connection");
     final t = ref.read(translationsProvider).requireValue;
     ref.read(inAppNotificationControllerProvider).showInfoToast(t.connection.reconnectMsg);
-    final activeProfile = await ref.read(activeProfileProvider.future);
     await ref.read(connectionNotifierProvider.notifier).restartForConfigChange(activeProfile);
-    state = const AsyncData(false);
+    if (identical(request, _restartTimer)) state = const AsyncData(false);
   }
 
   Future<String?> _exportJson(bool excludePrivate) async {

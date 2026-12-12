@@ -1,10 +1,13 @@
 import 'dart:async';
+import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:fpdart/fpdart.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:zeon/core/device/android_watch_provider.dart';
 import 'package:zeon/core/haptic/haptic_service.dart';
+import 'package:zeon/core/localization/translations.dart';
 import 'package:zeon/core/preferences/general_preferences.dart';
 import 'package:zeon/core/preferences/preferences_provider.dart';
 import 'package:zeon/features/connection/data/connection_data_providers.dart';
@@ -16,7 +19,14 @@ import 'package:zeon/features/home/model/main_vpn_button_state.dart';
 import 'package:zeon/features/home/notifier/main_vpn_button_providers.dart';
 import 'package:zeon/features/profile/model/profile_entity.dart';
 import 'package:zeon/features/profile/notifier/active_profile_notifier.dart';
+import 'package:zeon/features/route_rules/data/managed_rule_set.dart';
+import 'package:zeon/features/route_rules/data/managed_rule_set_sync.dart';
+import 'package:zeon/features/route_rules/notifier/rules_notifier.dart';
+import 'package:zeon/features/settings/data/config_option_repository.dart';
+import 'package:zeon/features/settings/notifier/config_option/config_option_notifier.dart';
+import 'package:zeon/gen/translations_ru.g.dart';
 import 'package:zeon/singbox/model/singbox_config_option.dart';
+import 'package:zeon/zeoncore/generated/v2/config/route_rule.pb.dart' as routes;
 import 'package:zeon/zeoncore/init_signal.dart';
 import 'package:zeon/zeoncore/vpn_session_snapshot.dart';
 
@@ -81,6 +91,33 @@ void main() {
       );
     });
   });
+
+  for (final recovered in [true, false]) {
+    testWidgets('ad toggle during network verification, recovered=$recovered', (tester) async {
+      final repository = _FakeConnectionRepository();
+      final cache = _DelayedAdCache();
+      final setup = await _createContainer(repository, adCache: cache);
+      addTearDown(setup.dispose);
+      await setup.container.read(translationsProvider.future);
+      await setup.container.read(androidWatchProvider.future);
+      await setup.container.read(configOptionNotifierProvider.future);
+      await setup.container.read(ConfigOptions.blockAds.notifier).update(false);
+      await tester.pump(const Duration(milliseconds: 201));
+      expect(cache.reads, 1);
+
+      repository.emit(const Connecting());
+      await tester.pump();
+      cache.result.complete(null);
+      await tester.pump();
+      expect(repository.reconnectCalls, 0);
+
+      repository.emit(recovered ? const Connected() : const Disconnected());
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 251));
+      expect(repository.reconnectCalls, recovered ? 1 : 0);
+      expect(cache.reads, 1);
+    });
+  }
 
   group('disconnect reconciliation', () {
     testWidgets('core restart preserves the connection stream and completion resync', (tester) async {
@@ -512,6 +549,7 @@ Future<_ConnectionTestSetup> _createContainer(
   bool activeProfileMissing = false,
   VpnSessionSnapshotSource? snapshotSource,
   Completer<ProfileEntity?>? profileBarrier,
+  ManagedRuleSetStore? adCache,
 }) async {
   SharedPreferences.setMockInitialValues({'haptic_feedback': false, 'started_by_user': startedByUser});
   final preferences = await SharedPreferences.getInstance();
@@ -524,6 +562,12 @@ Future<_ConnectionTestSetup> _createContainer(
   final container = ProviderContainer(
     overrides: [
       sharedPreferencesProvider.overrideWith((ref) => preferences),
+      if (adCache != null) ...[
+        managedRuleSetStoreProvider.overrideWithValue(adCache),
+        rulesNotifierProvider.overrideWith(_EmptyRules.new),
+        translationsProvider.overrideWith((_) => TranslationsRu()),
+        androidWatchProvider.overrideWith((_) => false),
+      ],
       connectionRepositoryProvider.overrideWith((ref) => repository),
       activeProfileProvider.overrideWith(
         () => _TestActiveProfile(activeProfileMissing ? null : profile, profileBarrier),
@@ -588,6 +632,24 @@ class _ConnectionTestSetup {
     container.dispose();
     unawaited(repository.dispose());
   }
+}
+
+class _DelayedAdCache extends ManagedRuleSetStore {
+  _DelayedAdCache() : super(directory: Directory.systemTemp);
+
+  int reads = 0;
+  final result = Completer<ManagedRuleSetSnapshot?>();
+
+  @override
+  Future<ManagedRuleSetSnapshot?> readActiveBundle() {
+    reads++;
+    return result.future;
+  }
+}
+
+class _EmptyRules extends RulesNotifier {
+  @override
+  List<routes.Rule> build() => [];
 }
 
 class _TestActiveProfile extends ActiveProfile {
