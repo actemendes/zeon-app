@@ -95,13 +95,22 @@ abstract interface class PersonalApi {
 
 final personalApiProvider = Provider<PersonalApi>(_DeviceApi.new);
 
+// Deployments prior to this API challenge unknown /api/v1 routes for
+// the shared key. Don't send that key or keep refreshing the device JWT.
+final class PersonalApiUnavailable implements Exception {
+  const PersonalApiUnavailable();
+}
+
 class _DeviceApi implements PersonalApi {
   _DeviceApi(this.ref);
   final Ref ref;
+  DateTime? _retryAfter;
 
   @override
-  Future<PersonalSnapshot> sync(PersonalScope scope, bool Function() current) async =>
-      PersonalSnapshot.parse(scope, await _send(scope, 'sync', current));
+  Future<PersonalSnapshot> sync(PersonalScope scope, bool Function() current) async {
+    if (_retryAfter?.isAfter(DateTime.now()) ?? false) throw const PersonalApiUnavailable();
+    return PersonalSnapshot.parse(scope, await _send(scope, 'sync', current));
+  }
 
   @override
   Future<void> decide(PersonalScope scope, SupportRequest request, _Json body, bool Function() current) async {
@@ -157,7 +166,18 @@ class _DeviceApi implements PersonalApi {
         }
         return json['data'] as _Json;
       } on DioException catch (error) {
-        if (error.response?.statusCode != 401 || attempt != 0) rethrow;
+        final code = error.response?.statusCode;
+        final response = error.response?.data;
+        final legacy =
+            code == 401 &&
+            response is Map &&
+            response['error'] is Map &&
+            (response['error'] as Map)['message'] == 'Valid x-api-key header is required.';
+        if (body == null && (legacy || code == 404)) {
+          _retryAfter = DateTime.now().add(const Duration(minutes: 15));
+          throw const PersonalApiUnavailable();
+        }
+        if (code != 401 || attempt != 0) rethrow;
       } finally {
         timeout.cancel();
       }

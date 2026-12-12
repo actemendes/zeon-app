@@ -39,6 +39,8 @@ class _FixtureClient implements DioHttpClient {
   bool assigned = true;
   bool wrongOwner = false;
   bool unavailable = false;
+  bool legacy = false;
+  int syncCalls = 0;
   List<Map<String, dynamic>> commands = [];
   final decisions = <Map<String, dynamic>>[];
   late String token;
@@ -79,6 +81,21 @@ class _FixtureClient implements DioHttpClient {
   }) async {
     if (Uri.parse(url).path != '/api/v1/personal-servers/sync' || !disableRetry || allowVpnRecovery) {
       throw StateError('Unexpected GET');
+    }
+    syncCalls++;
+    if (legacy) {
+      final options = RequestOptions(path: url);
+      throw DioException.badResponse(
+        statusCode: 401,
+        requestOptions: options,
+        response: Response<Object>(
+          requestOptions: options,
+          statusCode: 401,
+          data: {
+            'error': {'message': 'Valid x-api-key header is required.'},
+          },
+        ),
+      );
     }
     return api<T>(url, headers, {
       'user_id': wrongOwner ? owner + 1 : owner,
@@ -379,7 +396,15 @@ Future<void> _checkRemote(
   await sync.refresh();
   if (state().managedNames.isNotEmpty || state().error != null) throw StateError('Revocation failed');
   await pool(assigned: false, personal: false, extra: true);
+  result['phase'] = 'legacy_api';
+  final attempts = client.syncCalls;
+  client.legacy = true;
+  await sync.refresh();
+  await sync.refresh();
+  if (state().error != null || client.syncCalls != attempts + 1) throw StateError('Unsupported API retried');
+  await pool(assigned: false, personal: false, extra: true);
   result['remote'] = {
+    'legacy_compatible': true,
     'assign': true,
     'owner_isolated': true,
     'decline': true,

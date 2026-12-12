@@ -2,7 +2,6 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:cryptography/cryptography.dart';
-import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
@@ -140,7 +139,7 @@ class PersonalSync extends StateNotifier<PersonalSyncState> {
     } catch (e) {
       // Older ZEON deployments do not serve this optional API. A transport
       // failure is never an empty snapshot and never affects manual servers.
-      if (e is! DioException || e.response?.statusCode != 404) {
+      if (e is! PersonalApiUnavailable || state.managedNames.isNotEmpty) {
         error = 'Не удалось обновить данные ZEON.';
       }
     } finally {
