@@ -93,6 +93,46 @@ func TestManagedAdsAppliesInRussiaAndGlobalOnlyWhenEnabled(t *testing.T) {
 	}
 }
 
+func TestAndroidIPv4RemoteDNS(t *testing.T) {
+	if !C.IsAndroid {
+		t.Skip("Android VPN")
+	}
+	for _, mode := range []C.DomainStrategy{C.DomainStrategyIPv4Only, C.DomainStrategyPreferIPv4, C.DomainStrategyPreferIPv6} {
+		for _, region := range []string{"ru", "other"} {
+			hopt := DefaultHiddifyOptions()
+			hopt.Region = region
+			hopt.IPv6Mode = option.DomainStrategy(mode)
+			hopt.RemoteDnsDomainStrategy = option.DomainStrategy(C.DomainStrategyAsIS)
+			hopt.BlockAds = true
+			hopt.ProfileRules = []Rule{{Enabled: true, Outbound: Outbound_proxy, DomainSuffixes: []string{"video.example"}}}
+			opts := option.Options{DNS: &option.DNSOptions{}}
+			if err := setRoutingOptions(&opts, hopt); err != nil {
+				t.Fatal(err)
+			}
+			expected := option.DomainStrategy(C.DomainStrategyAsIS)
+			if mode == C.DomainStrategyIPv4Only {
+				expected = option.DomainStrategy(mode)
+			}
+			if hopt.RemoteDnsDomainStrategy != option.DomainStrategy(C.DomainStrategyAsIS) {
+				t.Fatal("overwrote the saved DNS preference")
+			}
+			found := 0
+			for _, rule := range opts.DNS.Rules {
+				route := rule.DefaultOptions.DNSRuleAction.RouteOptions
+				if route.Server == DNSMultiRemoteTag {
+					found++
+					if route.Strategy != expected {
+						t.Errorf("region %s, mode %v: unexpected DNS strategy %v", region, mode, route.Strategy)
+					}
+				}
+			}
+			if found < 2 {
+				t.Fatalf("missing remote profile or default DNS rule in %s", region)
+			}
+		}
+	}
+}
+
 func TestAdRejectionBeforeAutomaticRoutesAndProfileDNS(t *testing.T) {
 	for _, region := range []string{"ru", "other"} {
 		t.Run(region, func(t *testing.T) {

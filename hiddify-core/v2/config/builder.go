@@ -1095,6 +1095,16 @@ func setInbound(options *option.Options, hopt *HiddifyOptions) {
 }
 
 func setRoutingOptions(options *option.Options, hopt *HiddifyOptions) error {
+	// Android's IPv4-only VPN can still receive AAAA questions. With an
+	// automatic remote strategy the selector can reject the resolver dial
+	// as IPv6, leaving the app waiting for a DNS response. Let the DNS
+	// client answer NODATA locally after the ad/reject rules have matched.
+	if C.IsAndroid && hopt.IPv6Mode == option.DomainStrategy(C.DomainStrategyIPv4Only) &&
+		hopt.RemoteDnsDomainStrategy == option.DomainStrategy(C.DomainStrategyAsIS) {
+		routing := *hopt
+		routing.RemoteDnsDomainStrategy = hopt.IPv6Mode
+		hopt = &routing
+	}
 	dnsRules := []option.DefaultDNSRule{}
 	routeRules := []option.Rule{}
 	rulesets := []option.RuleSet{}
