@@ -774,13 +774,29 @@ class ProfileParser {
 
     final useHy2 = protocol == "hysteria2" || protocol == "hy2" || version == 2;
     if (useHy2) {
+      // sing-box supports one Salamander layer. A partial conversion of
+      // a UDP chain would leave the server unable to decode the datagrams.
+      final mask = _asMap(stream?["finalmask"]);
+      final udp = mask?["udp"];
+      if (udp != null && udp is! List) return null;
+      final layers = _asList(udp);
+      String? salamander;
+      if (layers.isNotEmpty) {
+        if (layers.length != 1) return null;
+        final layer = _asMap(layers.single);
+        if (layer?["type"] != "salamander") return null;
+        final password = _asMap(layer?["settings"])?["password"];
+        if (password is! String || password.isEmpty) return null;
+        salamander = password;
+      }
       final uri = Uri(
         scheme: "hy2",
-        userInfo: auth ?? "",
+        userInfo: Uri.encodeComponent(auth ?? ""),
         host: host,
         port: port,
         queryParameters: <String, String>{
           if (sni != null && sni.isNotEmpty) "sni": sni,
+          if (salamander != null) ...{"obfs": "salamander", "obfs-password": salamander},
           if (pin != null) "pinSHA256": pin else if (insecure == true) "insecure": "1",
         },
         fragment: remarks,

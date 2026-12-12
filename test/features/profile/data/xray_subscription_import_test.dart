@@ -4,6 +4,38 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:zeon/features/profile/data/profile_parser.dart';
 
 void main() {
+  test('preserves Hysteria2 authentication and its single UDP layer', () {
+    const layer = {
+      'type': 'salamander',
+      'settings': {'password': 'test&value=+%'},
+    };
+    Map<String, dynamic> profile(List<Object> layers) => {
+      'protocol': 'hysteria',
+      'settings': {'address': 'node.example', 'port': 443, 'version': 2},
+      'streamSettings': {
+        'network': 'hysteria',
+        'security': 'tls',
+        'tlsSettings': {'serverName': 'server.example'},
+        'hysteriaSettings': {'auth': 'test:a@b/%?'},
+        'finalmask': {'udp': layers},
+      },
+    };
+    final input = jsonEncode([
+      profile([layer]),
+      profile([layer, layer]),
+      profile([
+        {'type': 'unsupported'},
+      ]),
+      profile([
+        {'type': 'salamander'},
+      ]),
+    ]);
+    final uri = Uri.parse(ProfileParser.normalizeContentForCoreImport(input).split('\n').single);
+    expect(Uri.decodeComponent(uri.userInfo), 'test:a@b/%?');
+    expect(uri.queryParameters['obfs'], 'salamander');
+    expect(uri.queryParameters['obfs-password'], 'test&value=+%');
+  });
+
   test('imports plain Shadowsocks peers and preserves password delimiters', () {
     const peer = {'address': 'edge.example', 'port': 443, 'method': 'chacha20-ietf-poly1305', 'password': 'demo:@/%?#'};
     final outbound = {
