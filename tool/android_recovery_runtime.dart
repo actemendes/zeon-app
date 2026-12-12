@@ -33,6 +33,7 @@ import 'package:zeon/zeoncore/vpn_session_snapshot.dart';
 import 'package:zeon/zeoncore/zeon_core_service.dart';
 import 'package:zeon/zeoncore/zeon_core_service_provider.dart';
 
+import 'android_catalog_probe.dart';
 import 'android_personal_tiers.dart';
 import 'runtime_core_snapshot.dart' show resolveRuntimeLeaf, retryWhileTransient, safeId, trimNativeTag;
 import 'runtime_p03_r17_validation.dart';
@@ -765,18 +766,23 @@ Future<void> main() async {
       'auto-exclusions',
       'subscription',
       'subscription-snapshot',
+      'catalog-probe',
       'personal-tiers',
     }.contains(scenario)) {
       throw StateError('Unsupported Android runtime scenario');
     }
     result['scenario'] = scenario;
-    if (scenario == 'personal-tiers') {
+    if (scenario == 'personal-tiers' || scenario == 'catalog-probe') {
       result['phase'] = 'package';
       if ((await PackageInfo.fromPlatform()).packageName != 'com.zeon.hiddify.v170qa') {
         throw StateError('Isolated Android QA package required');
       }
-      // Skip the regular account bootstrap. This scenario must remain offline.
-      await runPersonalTiers(result).timeout(const Duration(minutes: 2));
+      // Neither scenario should bootstrap an account or start a VPN.
+      if (scenario == 'catalog-probe') {
+        await runCatalogProbe(directory, result);
+      } else {
+        await runPersonalTiers(result).timeout(const Duration(minutes: 2));
+      }
       result['verdict'] = 'PASS';
       return;
     }
@@ -822,7 +828,12 @@ Future<void> main() async {
       'verdict': 'FAIL',
       'error_type': error.runtimeType.toString(),
       if (result['scenario'] == 'personal-tiers') 'stack': stackTrace.toString().split('\n').take(8).toList(),
-      if (!const {'subscription', 'subscription-snapshot', 'personal-tiers'}.contains(result['scenario'])) ...{
+      if (!const {
+        'subscription',
+        'subscription-snapshot',
+        'personal-tiers',
+        'catalog-probe',
+      }.contains(result['scenario'])) ...{
         'error': error.toString(),
         'stack': stackTrace.toString().split('\n').take(12).toList(),
       },
