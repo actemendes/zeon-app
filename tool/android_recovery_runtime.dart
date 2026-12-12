@@ -706,7 +706,6 @@ class _AndroidRuntimeHarness {
   }
 }
 
-// Query the Android TUN DNS directly. A timeout or SERVFAIL is not an ad block.
 String? _autoExclusionCountry(OutboundInfo item) {
   for (final value in [item.tag, item.tagDisplay]) {
     final runes = value.runes.toList(growable: false);
