@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:zeon/core/localization/translations.dart';
@@ -7,23 +8,39 @@ import 'package:zeon/singbox/model/singbox_config_enum.dart';
 import 'package:zeon/zeoncore/generated/v2/hcore/hcore.pb.dart';
 
 void main() {
-  Future<void> pumpTile(WidgetTester tester, {required IPv6Mode mode, required String status}) async {
+  Future<void> pumpTile(
+    WidgetTester tester, {
+    required IPv6Mode mode,
+    required String status,
+    String? pingStatus,
+    Locale locale = const Locale('en'),
+    VoidCallback? onTap,
+  }) async {
     await tester.pumpWidget(
       ProviderScope(
         overrides: [translationsProvider.overrideWith((ref) => TranslationsEn())],
         child: MaterialApp(
+          locale: locale,
+          supportedLocales: const [Locale('en'), Locale('ru')],
+          localizationsDelegates: GlobalMaterialLocalizations.delegates,
           home: Scaffold(
             body: SizedBox(
               width: 400,
               child: ProxyTile(
-                OutboundInfo(tag: 'node', tagDisplay: 'Node', ipv6Status: status, urlTestDelay: 123),
+                OutboundInfo(
+                  tag: 'node',
+                  tagDisplay: 'Node',
+                  ipv6Status: status,
+                  urlTestDelay: 123,
+                  urlTestStatus: pingStatus,
+                ),
                 selected: false,
                 isActive: false,
                 countryCode: 'US',
                 ipv6Status: status,
                 ipv6StatusText: 'IPv6 $status',
                 ipv6Mode: mode,
-                onTap: null,
+                onTap: onTap,
               ),
             ),
           ),
@@ -37,6 +54,40 @@ void main() {
     final frame = tester.widget<Container>(find.byKey(const ValueKey('proxy-ipv6-flag-frame')));
     return frame.decoration as BoxDecoration?;
   }
+
+  for (final (language, message) in [
+    ('en', 'Internet access is available. ZEON did not respond.'),
+    ('ru', 'Интернет доступен. Сервис ZEON не ответил.'),
+  ]) {
+    testWidgets('internet-only ping explains the warning without changing selection ($language)', (tester) async {
+      var selections = 0;
+      await pumpTile(
+        tester,
+        mode: IPv6Mode.disable,
+        status: 'not_tested',
+        pingStatus: 'internet_only',
+        locale: Locale(language),
+        onTap: () => selections++,
+      );
+      expect(find.text('123 ms'), findsOneWidget);
+      expect(find.byIcon(Icons.close_rounded), findsNothing);
+      expect(find.byTooltip(message), findsOneWidget);
+      await tester.tap(find.byIcon(Icons.warning_amber_rounded));
+      await tester.pumpAndSettle();
+      expect(find.text(message), findsOneWidget);
+      expect(selections, 0);
+      await tester.tap(find.byType(ProxyTile));
+      await tester.pumpAndSettle();
+      expect(selections, 1);
+    });
+  }
+
+  testWidgets('internet-only ping does not override an IPv6-only failure', (tester) async {
+    await pumpTile(tester, mode: IPv6Mode.only, status: 'unavailable', pingStatus: 'internet_only');
+    expect(find.byKey(const ValueKey('proxy-ipv6-unavailable-cross')), findsOneWidget);
+    expect(find.byIcon(Icons.warning_amber_rounded), findsNothing);
+    expect(find.text('123 ms'), findsNothing);
+  });
 
   for (final mode in IPv6Mode.values) {
     testWidgets('${mode.key}: supported retains the green status frame only when IPv6 is enabled', (tester) async {

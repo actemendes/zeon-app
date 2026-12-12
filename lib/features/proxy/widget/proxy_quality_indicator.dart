@@ -17,17 +17,13 @@ class QualityBars extends StatelessWidget {
     this.inactiveColor,
   });
 
-  factory QualityBars.fromOutbound(
-    OutboundInfo outbound, {
-    bool isActive = false,
-    Color? activeColor,
-    Color? inactiveColor,
-  }) {
+  static Widget fromOutbound(OutboundInfo outbound, {bool isActive = false, Color? activeColor, Color? inactiveColor}) {
     final status = outboundPingStatus(outbound);
+    if (status == ProxyPingStatus.internetOnly) return const _InternetOnlyWarning();
     final hasCurrentResult = status == ProxyPingStatus.success;
     return QualityBars(
       healthScore: hasCurrentResult && outbound.hasHealthScore() ? outbound.healthScore : null,
-      success: hasCurrentResult && outbound.hasSuccess() ? outbound.success : false,
+      success: hasCurrentResult && outbound.hasSuccess() && outbound.success,
       errorType: hasCurrentResult && outbound.hasErrorType() ? outbound.errorType : null,
       isActive: isActive,
       activeColor: activeColor,
@@ -97,9 +93,43 @@ class QualityBars extends StatelessWidget {
   }
 }
 
-enum ProxyPingStatus { notTested, checking, success, failed }
+/// The measured delay is to Cloudflare. It does not establish that the
+/// server can reach ZEON, so keep the native Auto score out of this slot.
+class _InternetOnlyWarning extends StatelessWidget {
+  const _InternetOnlyWarning();
+
+  @override
+  Widget build(BuildContext context) {
+    final dark = Theme.of(context).brightness == Brightness.dark;
+    return Tooltip(
+      message: Localizations.localeOf(context).languageCode == 'ru'
+          ? 'Интернет доступен. Сервис ZEON не ответил.'
+          : 'Internet access is available. ZEON did not respond.',
+      triggerMode: TooltipTriggerMode.manual,
+      child: Builder(
+        builder: (context) => InkWell(
+          // Handle mouse clicks as well as taps without selecting the row.
+          onTap: () => context.findAncestorStateOfType<TooltipState>()?.ensureTooltipVisible(),
+          borderRadius: BorderRadius.circular(12),
+          child: SizedBox(
+            width: 28,
+            height: 36,
+            child: Icon(
+              Icons.warning_amber_rounded,
+              size: 18,
+              color: dark ? Colors.amber.shade300 : Colors.amber.shade900,
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+enum ProxyPingStatus { notTested, checking, success, internetOnly, failed }
 
 ProxyPingStatus outboundPingStatus(OutboundInfo outbound) {
+  final validDelay = outbound.urlTestDelay > 0 && outbound.urlTestDelay < 65000;
   switch (outbound.urlTestStatus) {
     case 'not_tested':
       return ProxyPingStatus.notTested;
@@ -107,15 +137,15 @@ ProxyPingStatus outboundPingStatus(OutboundInfo outbound) {
     case 'recovering':
       return ProxyPingStatus.checking;
     case 'success':
-      return outbound.urlTestDelay > 0 && outbound.urlTestDelay < 65000
-          ? ProxyPingStatus.success
-          : ProxyPingStatus.failed;
+      return validDelay ? ProxyPingStatus.success : ProxyPingStatus.failed;
+    case 'internet_only':
+      return validDelay ? ProxyPingStatus.internetOnly : ProxyPingStatus.failed;
     case 'failed':
       return ProxyPingStatus.failed;
   }
 
   // Compatibility with an older core which did not send url_test_status.
-  if (outbound.hasUrlTestDelay() && outbound.urlTestDelay > 0 && outbound.urlTestDelay < 65000) {
+  if (outbound.hasUrlTestDelay() && validDelay) {
     return ProxyPingStatus.success;
   }
   if (outbound.hasUrlTestTime() ||
@@ -129,7 +159,7 @@ ProxyPingStatus outboundPingStatus(OutboundInfo outbound) {
 String formatOutboundPing(OutboundInfo outbound) => switch (outboundPingStatus(outbound)) {
   ProxyPingStatus.notTested => '-',
   ProxyPingStatus.checking => '...',
-  ProxyPingStatus.success => '${outbound.urlTestDelay} ms',
+  ProxyPingStatus.success || ProxyPingStatus.internetOnly => '${outbound.urlTestDelay} ms',
   ProxyPingStatus.failed => '✕',
 };
 
@@ -144,10 +174,11 @@ int compareOutboundsByPingQuality(OutboundInfo a, OutboundInfo b) {
   final statusCompare = _pingStatusRank(aStatus).compareTo(_pingStatusRank(bStatus));
   if (statusCompare != 0) return statusCompare;
 
-  if (aStatus == ProxyPingStatus.success && bStatus == ProxyPingStatus.success) {
+  if (aStatus == ProxyPingStatus.success) {
     final scoreCompare = b.healthScore.compareTo(a.healthScore);
     if (scoreCompare != 0) return scoreCompare;
-
+  }
+  if (aStatus == ProxyPingStatus.success || aStatus == ProxyPingStatus.internetOnly) {
     final delayCompare = a.urlTestDelay.compareTo(b.urlTestDelay);
     if (delayCompare != 0) return delayCompare;
   }
@@ -163,7 +194,8 @@ int _compareGroupsFirst(OutboundInfo a, OutboundInfo b) {
 
 int _pingStatusRank(ProxyPingStatus status) => switch (status) {
   ProxyPingStatus.success => 0,
-  ProxyPingStatus.checking => 1,
-  ProxyPingStatus.notTested => 2,
-  ProxyPingStatus.failed => 3,
+  ProxyPingStatus.internetOnly => 1,
+  ProxyPingStatus.checking => 2,
+  ProxyPingStatus.notTested => 3,
+  ProxyPingStatus.failed => 4,
 };

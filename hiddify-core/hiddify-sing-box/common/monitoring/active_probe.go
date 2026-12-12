@@ -57,8 +57,8 @@ type ActiveProbeResult struct {
 	rankingRevision uint64
 }
 
-// ProbeActiveOutbound sends one tiny HTTP probe and, when the authenticated UDP
-// probe is configured, at most three small UDP packets through exactly tag.
+// ProbeActiveOutbound checks the configured HTTP target(s) and, when authenticated
+// UDP probing is configured, sends at most three small UDP packets through tag.
 // Unlike a normal monitoring cycle it does not fetch IP metadata or touch any
 // other outbound.
 func (m *OutboundMonitoring) ProbeActiveOutbound(parent context.Context, tag string) (ActiveProbeResult, error) {
@@ -104,30 +104,32 @@ func (m *OutboundMonitoring) ProbeActiveOutbound(parent context.Context, tag str
 		cancel()
 	}()
 
-	probeURL := defaultURLTest
-	if len(m.urls) > 0 {
-		urlIndex := m.currentLinkIndex.Load()
-		if int(urlIndex) >= len(m.urls) {
-			urlIndex = 0
-		}
-		probeURL = m.urls[urlIndex]
-	}
 	timeout := m.urlTestTimeout
 	if timeout <= 0 || timeout > activeURLTestTimeout {
 		timeout = activeURLTestTimeout
 	}
-
-	delay, err, timedOut := runActiveURLTestWithHardTimeout(probeCtx, timeout, func(ctx context.Context) (uint16, error) {
-		return urltest.URLTest(ctx, probeURL, outbound)
-	})
-	if timedOut {
-		err = context.DeadlineExceeded
+	if deadline, ok := parent.Deadline(); ok {
+		timeout = min(timeout, time.Until(deadline))
 	}
+
+	sample, err, _ := runURLTestWithHardTimeout(probeCtx, timeout, func(ctx context.Context) (adapter.URLTestHistory, error) {
+		budget, cancel := probeBudget(ctx, timeout)
+		defer cancel()
+		return m.checkConnectivity(budget, outbound)
+	})
+	if parent.Err() != nil {
+		return result, parent.Err()
+	}
+	if probeCtx.Err() != nil {
+		return result, probeCtx.Err()
+	}
+	delay := sample.Delay
 	if err == nil && (delay == 0 || delay >= TimeoutDelay) {
 		err = errors.New("active outbound URL test returned invalid delay")
 	}
 	if err != nil {
 		result.History = m.newActiveProbeFailure(tag, previous, err)
+		result.History.InternetDelay = sample.InternetDelay
 		return result, err
 	}
 
@@ -166,6 +168,12 @@ func (m *OutboundMonitoring) ProbeActiveOutbound(parent context.Context, tag str
 		result.UDPErrorType = udpResult.ErrorType
 	}
 
+	if parent.Err() != nil {
+		return result, parent.Err()
+	}
+	if probeCtx.Err() != nil {
+		return result, probeCtx.Err()
+	}
 	refreshHealthScore(tag, &history, false)
 	result.History = history
 	m.logger.Info(fmt.Sprintf(
@@ -318,30 +326,4 @@ func lightweightActiveUDPOptions(options urltest.UDPProbeOptions) urltest.UDPPro
 		options.Timeout = activeUDPProbeWait
 	}
 	return options
-}
-
-func runActiveURLTestWithHardTimeout(parent context.Context, timeout time.Duration, run func(context.Context) (uint16, error)) (uint16, error, bool) {
-	ctx, cancel := context.WithCancel(parent)
-	defer cancel()
-	type result struct {
-		delay uint16
-		err   error
-	}
-	resultCh := make(chan result, 1)
-	go func() {
-		delay, err := run(ctx)
-		resultCh <- result{delay: delay, err: err}
-	}()
-
-	timer := time.NewTimer(timeout)
-	defer timer.Stop()
-	select {
-	case <-parent.Done():
-		return 0, parent.Err(), false
-	case value := <-resultCh:
-		return value.delay, value.err, false
-	case <-timer.C:
-		cancel()
-		return 0, context.DeadlineExceeded, true
-	}
 }

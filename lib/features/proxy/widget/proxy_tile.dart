@@ -39,10 +39,10 @@ class ProxyTile extends StatelessWidget with PresLogger {
     final primaryColor = selected ? cs.onPrimaryContainer : cs.onSurface;
     final tileColor = selected ? cs.primaryContainer : cs.secondaryContainer;
     final pingText = formatOutboundPing(proxy);
-    final failedPing = proxyPingFailed(proxy);
-    final pingColor = failedPing
-        ? theme.colorScheme.error
-        : delayColor(context, proxy.hasUrlTestDelay() ? proxy.urlTestDelay : 0);
+    final pingStatus = outboundPingStatus(proxy);
+    final pingColor = selected || pingStatus == ProxyPingStatus.internetOnly
+        ? primaryColor
+        : delayColor(context, proxy.urlTestDelay);
     final showIpv6Outline = ipv6Mode != IPv6Mode.disable && ipv6Status == "supported";
     final showIpv6Unavailable = ipv6Mode == IPv6Mode.only && ipv6Status == "unavailable";
 
@@ -110,7 +110,7 @@ class ProxyTile extends StatelessWidget with PresLogger {
                   Row(
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      if (showIpv6Unavailable || failedPing)
+                      if (showIpv6Unavailable || pingStatus == ProxyPingStatus.failed)
                         Icon(
                           Icons.close_rounded,
                           key: ValueKey(showIpv6Unavailable ? 'proxy-ipv6-unavailable-cross' : 'proxy-ping'),
@@ -127,16 +127,19 @@ class ProxyTile extends StatelessWidget with PresLogger {
                             fontSize: 14,
                             height: 1.2,
                             fontWeight: FontWeight.w600,
-                            color: selected ? primaryColor : pingColor,
+                            color: pingColor,
                           ),
                         ),
                       const SizedBox(width: 8),
-                      QualityBars.fromOutbound(
-                        proxy,
-                        isActive: isActive,
-                        activeColor: selected ? primaryColor : null,
-                        inactiveColor: primaryColor.withValues(alpha: .16),
-                      ),
+                      if (showIpv6Unavailable && pingStatus == ProxyPingStatus.internetOnly)
+                        const SizedBox(width: 28)
+                      else
+                        QualityBars.fromOutbound(
+                          proxy,
+                          isActive: isActive,
+                          activeColor: selected ? primaryColor : null,
+                          inactiveColor: primaryColor.withValues(alpha: .16),
+                        ),
                     ],
                   ),
                 ],

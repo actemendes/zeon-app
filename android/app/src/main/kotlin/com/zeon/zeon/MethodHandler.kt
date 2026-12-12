@@ -66,7 +66,7 @@ class MethodHandler(private val scope: CoroutineScope) : FlutterPlugin,
 
     // The probe must neither alter an existing tunnel nor count a response
     // obtained over a different VPN as proof that this server works.
-    private fun probePersonalServer(config: String): Long {
+    private fun probeOnIdleNetwork(catalog: Boolean, probe: () -> Any): Any {
         fun idle() = when (VpnSessionSnapshotCoordinator.current().phase) {
             VpnSessionPhase.IDLE, VpnSessionPhase.DISCONNECTED, VpnSessionPhase.FAILED ->
                 MainActivity.instance.serviceStatus.value == Status.Stopped
@@ -78,7 +78,8 @@ class MethodHandler(private val scope: CoroutineScope) : FlutterPlugin,
         val network = connectivity.activeNetwork ?: return -1L
         val caps = connectivity.getNetworkCapabilities(network) ?: return -1L
         if (caps.hasTransport(NetworkCapabilities.TRANSPORT_VPN)) return -2L
-        val elapsed = Libbox.probePersonalServer(config)
+        if (catalog && !caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)) return -2L
+        val elapsed = probe()
         if (!idle() || generation != VpnSessionCoordinator.current()) return -2L
         return if (network == connectivity.activeNetwork) elapsed else -1L
     }
@@ -87,7 +88,13 @@ class MethodHandler(private val scope: CoroutineScope) : FlutterPlugin,
         when (call.method) {
             Trigger.GetPackageName.method -> result.success(Application.application.packageName)
 
-            Trigger.ProbePersonalServer.method -> {
+            Trigger.ProbePersonalServer.method, "probe_validation_catalog" -> {
+                val catalog = call.method == "probe_validation_catalog"
+                if (catalog && (BuildConfig.BUILD_TYPE != "validation" ||
+                        BuildConfig.APPLICATION_ID != "com.zeon.hiddify.v170qa")) {
+                    result.notImplemented()
+                    return
+                }
                 val config = call.arguments as? String
                 if (config.isNullOrBlank() || config.length > 262144) {
                     result.success(-3L)
@@ -95,7 +102,12 @@ class MethodHandler(private val scope: CoroutineScope) : FlutterPlugin,
                 }
                 scope.launch {
                     val elapsed = withContext(Dispatchers.IO) {
-                        runCatching { probePersonalServer(config) }.getOrDefault(-3L)
+                        runCatching {
+                            probeOnIdleNetwork(catalog) {
+                                if (catalog) Libbox.probeZeonTargets(config)
+                                else Libbox.probePersonalServer(config)
+                            }
+                        }.getOrDefault(-3L)
                     }
                     result.success(elapsed)
                 }

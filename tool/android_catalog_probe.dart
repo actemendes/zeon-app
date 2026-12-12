@@ -1,8 +1,8 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:flutter/services.dart';
 import 'package:zeon/features/profile/data/profile_parser.dart';
-import 'package:zeon/features/profile/personal/personal_probe.dart';
 
 import 'runtime_core_snapshot.dart' show safeId;
 
@@ -24,7 +24,8 @@ Future<void> runCatalogProbe(Directory directory, Map<String, Object?> result) a
       .where((node) => !const {'direct', 'selector', 'urltest', 'block', 'dns'}.contains(node['type']))
       .toList();
   if (nodes.isEmpty || nodes.length > 500) throw StateError('Unexpected catalog size');
-  final samples = <String, List<int>>{};
+  const channel = MethodChannel('com.zeon.app/method');
+  final samples = <String, List<Map<String, int>>>{};
   final ids = <String>[];
   for (final node in nodes) {
     final id = await safeId(node['tag'] as String);
@@ -40,9 +41,15 @@ Future<void> runCatalogProbe(Directory directory, Map<String, Object?> result) a
       final interfaces = await NetworkInterface.list(type: InternetAddressType.IPv4);
       if (!interfaces.any((nic) => nic.name.startsWith('wlan'))) throw StateError('Wi-Fi required');
       result['phase'] = 'probe';
-      final elapsed = await probePersonalServer(jsonEncode(nodes[index]));
-      if (elapsed == -2) throw StateError('VPN or probe busy');
-      samples[ids[index]]!.add(elapsed);
+      final response = await channel
+          .invokeMethod<Object>('probe_validation_catalog', jsonEncode(nodes[index]))
+          .timeout(const Duration(seconds: 9));
+      if (response is! String) throw StateError('Network changed, VPN active or probe busy');
+      final value = jsonDecode(response) as Map<String, dynamic>;
+      final api = value['apiMs'] as int;
+      final internet = value['cloudflareMs'] as int;
+      if (api < -1 || internet < -1) throw StateError('Invalid catalog entry or probe busy');
+      samples[ids[index]]!.add({'api': api, 'internet': internet});
       final next = await File('${progress.path}.tmp').writeAsString(jsonEncode(samples));
       await next.rename(progress.path);
     }

@@ -11,6 +11,7 @@ import (
 
 	box "github.com/sagernet/sing-box"
 	"github.com/sagernet/sing-box/adapter"
+	"github.com/sagernet/sing-box/common/urltest"
 	"github.com/sagernet/sing-box/option"
 	tun "github.com/sagernet/sing-tun"
 	"github.com/sagernet/sing/common/json"
@@ -63,7 +64,35 @@ func validProbeFields(value any, depth int) bool {
 
 // ProbePersonalServer returns elapsed milliseconds, -1 on a transport failure,
 // -2 when busy, -3 on invalid input. Never expose the config or dial errors.
-func ProbePersonalServer(config string) (result int64) {
+func ProbePersonalServer(config string) int64 {
+	return probeIsolated(config, 10*time.Second, probePersonalHTTPS)
+}
+
+// ProbeZeonTargets shares one isolated outbound between the two catalog
+// checks. Use a string for gomobile. Neither keys nor errors cross the bridge.
+func ProbeZeonTargets(config string) string {
+	timing := struct {
+		API        int64 `json:"apiMs"`
+		Cloudflare int64 `json:"cloudflareMs"`
+	}{-1, -1}
+	status := probeIsolated(config, 5*time.Second, func(ctx context.Context, leaf adapter.Outbound) int64 {
+		api, internet, apiErr, internetErr := urltest.CheckZeonTargets(ctx, leaf)
+		if apiErr == nil && api > 0 {
+			timing.API = int64(api)
+		}
+		if internetErr == nil && internet > 0 {
+			timing.Cloudflare = int64(internet)
+		}
+		return 0
+	})
+	if status < 0 {
+		timing.API, timing.Cloudflare = status, status
+	}
+	result, _ := stdjson.Marshal(timing)
+	return string(result)
+}
+
+func probeIsolated(config string, timeout time.Duration, probe func(context.Context, adapter.Outbound) int64) (result int64) {
 	if !personalProbeBusy.CompareAndSwap(false, true) {
 		return -2
 	}
@@ -80,7 +109,7 @@ func ProbePersonalServer(config string) (result int64) {
 	if stdjson.Unmarshal([]byte(config), &fields) != nil || !validProbeFields(fields, 0) {
 		return -3
 	}
-	ctx, cancel := context.WithTimeout(baseContext(nil), 10*time.Second)
+	ctx, cancel := context.WithTimeout(baseContext(nil), timeout)
 	defer cancel()
 	ctx = service.ContextWith[adapter.PlatformInterface](ctx, &probePlatform{})
 	var node option.Outbound
@@ -114,6 +143,10 @@ func ProbePersonalServer(config string) (result int64) {
 	if !found || leaf.Type() != node.Type || len(leaf.Dependencies()) != 0 {
 		return -3
 	}
+	return probe(ctx, leaf)
+}
+
+func probePersonalHTTPS(ctx context.Context, leaf adapter.Outbound) int64 {
 	const target = "cp.cloudflare.com:443"
 	request, err := http.NewRequestWithContext(ctx, http.MethodGet, "https://cp.cloudflare.com/generate_204", nil)
 	if err != nil {

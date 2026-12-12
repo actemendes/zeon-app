@@ -58,7 +58,19 @@ func probeIPv6Capability(ctx context.Context, outbound N.Dialer, targets []strin
 	var classifiedErrorTypes []string
 	var classifiedErrorTexts []string
 	for range targets {
-		item := <-results
+		var item result
+		select {
+		case item = <-results:
+		case <-ctx.Done():
+			// A stuck IPv6 dialer must not consume the worker's hard stop.
+			// Partial evidence cannot satisfy IPv6-only's all-target rule.
+			probe.status = IPv6StatusIndeterminate
+			if probe.successes > 0 {
+				probe.status = IPv6StatusSupported
+			}
+			probe.errorType, probe.errorText = urltest.ClassifyProbeError(ctx.Err())
+			return probe
+		}
 		if item.err == nil {
 			probe.successes++
 			continue

@@ -329,6 +329,10 @@ func NewOutboundMonitoring(ctx context.Context, logger log.ContextLogger, option
 	cloned := append([]string(nil), options.URLs...)
 	if len(cloned) == 0 {
 		cloned = []string{defaultURLTest}
+	} else if cloned[0] == urltest.ZeonHealthURL {
+		// Each leaf already checks both targets. A global retry against a
+		// generic site must never turn an API outage into an AUTO success.
+		cloned = cloned[:1]
 	}
 
 	var history adapter.URLTestHistoryStorage
@@ -866,6 +870,9 @@ func (m *OutboundMonitoring) executeManualRefreshTarget(parent context.Context, 
 	history, err, timedOut := runURLTestWithHardTimeout(parent, targetTimeout, func(ctx context.Context) (adapter.URLTestHistory, error) {
 		return m.tester(ctx, tag)
 	})
+	if parent.Err() != nil {
+		return m.newTaskErrorOutcome(tag, cycleID, false, true, parent.Err())
+	}
 	if timedOut {
 		m.logger.Warn("[ManualRefreshTarget] tag=", tag, " status=timeout stage=urltest duration=", time.Since(startedAt))
 		outcome := m.newTaskErrorOutcome(tag, cycleID, false, true, err)
@@ -1870,9 +1877,7 @@ func (m *OutboundMonitoring) tester(parent context.Context, tag string) (adapter
 	testedOutbound := out.outbound
 	out.mu.Unlock()
 
-	idx := m.currentLinkIndex.Load()
-
-	ctx, cancel := context.WithTimeout(parent, m.urlTestTimeout)
+	ctx, cancel := probeBudget(parent, m.urlTestTimeout)
 	defer cancel()
 
 	type capabilityResult struct{ result ipv6ProbeResult }
@@ -1884,7 +1889,8 @@ func (m *OutboundMonitoring) tester(parent context.Context, tag string) (adapter
 			capabilityChannel <- capabilityResult{result: probeIPv6Capability(ctx, testedOutbound, m.ipv6ProbeURLs)}
 		}()
 	}
-	delay, err := urltest.URLTest(ctx, m.urls[idx], testedOutbound)
+	sample, err := m.checkConnectivity(ctx, testedOutbound)
+	delay := sample.Delay
 	if err == nil && delay == 0 {
 		err = errors.New("URL test returned empty delay")
 	}
@@ -1894,6 +1900,7 @@ func (m *OutboundMonitoring) tester(parent context.Context, tag string) (adapter
 	his := adapter.URLTestHistory{
 		Time:           time.Now(),
 		Delay:          delay,
+		InternetDelay:  sample.InternetDelay,
 		Success:        err == nil && delay > 0 && delay < TimeoutDelay,
 		ErrorType:      errorType,
 		ErrorText:      errorText,
@@ -1911,6 +1918,9 @@ func (m *OutboundMonitoring) tester(parent context.Context, tag string) (adapter
 	} else {
 		his.IPv6Status = IPv6StatusNotTested
 	}
+	if parent.Err() != nil {
+		return adapter.URLTestHistory{}, parent.Err()
+	}
 	if err != nil || delay == 0 || delay >= TimeoutDelay {
 		his.Delay = TimeoutDelay
 		his.Success = false
@@ -1922,23 +1932,12 @@ func (m *OutboundMonitoring) tester(parent context.Context, tag string) (adapter
 		m.logger.Warn("[HealthScore] tag=", tag, " delay=", his.Delay, " success=", his.Success, " error=", his.ErrorType, " policy=", his.PolicyPenalty, " score=", his.HealthScore)
 		return his, err
 	}
-	select {
-	case <-parent.Done():
-		return his, parent.Err()
-	default:
-	}
 	if previousIPInfo == nil || fromCache {
-
-		ctx, cancel2 := context.WithTimeout(parent, m.urlTestTimeout)
-		defer cancel2()
-
-		newip, t, err := ipinfo.GetIpInfo(m.logger, ctx, testedOutbound)
-		if err == nil {
-			his.IpInfo = mergeIpInfo(previousIPInfo, newip)
-			if t < his.Delay {
-				his.Delay = t
-			}
-		}
+		// IP metadata is optional. Its latency is not an API measurement.
+		his.IpInfo = mergeIpInfo(previousIPInfo, m.lookupIPInfo(ctx, testedOutbound))
+	}
+	if parent.Err() != nil {
+		return adapter.URLTestHistory{}, parent.Err()
 	}
 	refreshHealthScore(tag, &his, false)
 	m.logger.Warn("[HealthScore] tag=", tag, " delay=", his.Delay, " success=", his.Success, " error=", his.ErrorType, " policy=", his.PolicyPenalty, " score=", his.HealthScore)
@@ -2199,6 +2198,7 @@ func (m *OutboundMonitoring) applyResult(outcome testOutcome) *adapter.URLTestHi
 	udpLoss := state.history.UDPLoss
 	udpJitter := state.history.UDPJitterMs
 	state.history.Delay = outcome.history.Delay
+	state.history.InternetDelay = outcome.history.InternetDelay
 	state.history.Time = outcome.history.Time
 	state.history.IsFromCache = false
 	state.history.Success = outcome.history.Success
@@ -2279,6 +2279,7 @@ func normalizeTerminalHistory(tag string, history adapter.URLTestHistory, result
 	validDelay := history.Delay > 0 && history.Delay < TimeoutDelay
 	if resultErr == nil && history.Success && statusSuccess && errorFree && validDelay {
 		history.Success = true
+		history.InternetDelay = 0
 		history.ErrorType = urltest.ErrorTypeNone
 		history.ErrorText = ""
 		history.URLTestStatus = urltest.StatusSuccess
@@ -3012,6 +3013,7 @@ func (m *OutboundMonitoring) loadHistory() *History {
 				his.Delay = 0
 			}
 			his.Delay = 0
+			his.InternetDelay = 0
 			his.Success = false
 			his.ErrorType = ""
 			his.ErrorText = ""

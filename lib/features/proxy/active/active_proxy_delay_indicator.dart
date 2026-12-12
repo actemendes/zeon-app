@@ -149,7 +149,7 @@ class _CompactPingState extends State<_CompactPing> {
           children: [
             SizedBox(
               width: 28,
-              height: 16,
+              height: widget.status == ProxyPingStatus.internetOnly ? 24 : 16,
               child: AnimatedSwitcher(
                 duration: duration,
                 child: Center(key: ValueKey(_qualityRevision), child: quality),

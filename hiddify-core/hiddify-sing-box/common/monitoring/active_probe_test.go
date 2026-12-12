@@ -81,13 +81,15 @@ func TestLightweightActiveUDPOptionsKeepSmallerConfiguration(t *testing.T) {
 }
 
 func TestActiveURLProbeHardTimeoutReturnsWithoutWaitingForDialer(t *testing.T) {
+	release := make(chan struct{})
+	defer close(release)
+	monitor := newActiveProbePresentationTestMonitor(t, adapter.URLTestHistory{})
+	monitor.outbounds["active"].outbound = newBlockingMonitoringTestOutbound("active", release)
+	monitor.urlTestTimeout = 20 * time.Millisecond
 	started := time.Now()
-	_, err, timedOut := runActiveURLTestWithHardTimeout(context.Background(), 20*time.Millisecond, func(context.Context) (uint16, error) {
-		time.Sleep(250 * time.Millisecond)
-		return 0, errors.New("late failure")
-	})
-	if !timedOut || !errors.Is(err, context.DeadlineExceeded) {
-		t.Fatalf("timedOut=%v err=%v, want hard timeout", timedOut, err)
+	result, err := monitor.ProbeActiveOutbound(context.Background(), "active")
+	if result.History.Success || !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("success=%v err=%v, want hard timeout", result.History.Success, err)
 	}
 	if elapsed := time.Since(started); elapsed > 100*time.Millisecond {
 		t.Fatalf("active URL probe returned too late: %v", elapsed)

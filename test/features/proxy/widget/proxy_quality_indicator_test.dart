@@ -16,22 +16,41 @@ void main() {
     expect(formatOutboundPing(OutboundInfo(urlTestStatus: 'success', urlTestDelay: 65535)), '✕');
   });
 
+  test('internet-only delay stays visible without upgrading the Auto result', () {
+    final partial = OutboundInfo(
+      urlTestStatus: 'internet_only',
+      urlTestDelay: 180,
+      success: false,
+      errorType: 'deadline',
+    );
+    expect(outboundPingStatus(partial), ProxyPingStatus.internetOnly);
+    expect(formatOutboundPing(partial), '180 ms');
+    expect(proxyPingFailed(partial), isFalse);
+    expect(partial.success, isFalse);
+    for (final delay in [0, 65535]) {
+      partial.urlTestDelay = delay;
+      expect(formatOutboundPing(partial), '✕');
+    }
+  });
+
   test('supports results from older cores without explicit status', () {
     expect(formatOutboundPing(OutboundInfo(urlTestDelay: 85)), '85 ms');
     expect(formatOutboundPing(OutboundInfo(errorType: 'timeout')), '✕');
     expect(formatOutboundPing(OutboundInfo()), '-');
   });
 
-  test('sorts by quality: success, checking, not tested, failed', () {
+  test('sorts reachable servers before partial results, then pending and failed servers', () {
     final items = [
       OutboundInfo(tag: 'failed', urlTestStatus: 'failed'),
       OutboundInfo(tag: 'checking', urlTestStatus: 'checking'),
       OutboundInfo(tag: 'not-tested', urlTestStatus: 'not_tested'),
       OutboundInfo(tag: 'slow', urlTestStatus: 'success', urlTestDelay: 220, healthScore: 70),
+      OutboundInfo(tag: 'partial-a', urlTestStatus: 'internet_only', urlTestDelay: 80, healthScore: 100),
+      OutboundInfo(tag: 'partial-b', urlTestStatus: 'internet_only', urlTestDelay: 20),
       OutboundInfo(tag: 'fast', urlTestStatus: 'success', urlTestDelay: 40, healthScore: 95),
     ]..sort(compareOutboundsByPingQuality);
 
-    expect(items.map((e) => e.tag), ['fast', 'slow', 'checking', 'not-tested', 'failed']);
+    expect(items.map((e) => e.tag), ['fast', 'slow', 'partial-b', 'partial-a', 'checking', 'not-tested', 'failed']);
   });
 
   testWidgets('checking result with stale health score does not draw filled bars', (tester) async {

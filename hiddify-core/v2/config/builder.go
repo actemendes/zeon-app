@@ -17,6 +17,7 @@ import (
 
 	"github.com/hiddify/hiddify-core/v2/hutils"
 	mDNS "github.com/miekg/dns"
+	"github.com/sagernet/sing-box/common/urltest"
 	C "github.com/sagernet/sing-box/constant"
 	sdns "github.com/sagernet/sing-box/dns"
 	"github.com/sagernet/sing-box/option"
@@ -25,7 +26,7 @@ import (
 )
 
 const (
-	zeonBackendHealthURL = "https://api.zeon-vps.online/health"
+	zeonBackendHealthURL = urltest.ZeonHealthURL
 
 	DNSRemoteTag                  = "dns-remote"
 	DNSRemoteTagFallback          = "dns-remote-fallback"
