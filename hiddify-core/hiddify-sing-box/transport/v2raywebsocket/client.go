@@ -18,7 +18,6 @@ import (
 	E "github.com/sagernet/sing/common/exceptions"
 	M "github.com/sagernet/sing/common/metadata"
 	N "github.com/sagernet/sing/common/network"
-	sHTTP "github.com/sagernet/sing/protocol/http"
 	"github.com/sagernet/ws"
 )
 
@@ -40,21 +39,23 @@ func NewClient(ctx context.Context, dialer N.Dialer, serverAddr M.Socksaddr, opt
 		}
 		dialer = tls.NewDialer(dialer, tlsConfig)
 	}
-	var requestURL url.URL
+	// The option contains a request target. Treating it as a decoded path
+	// would encode the query separator as %3F during the WebSocket upgrade.
+	path := options.Path
+	if !strings.HasPrefix(path, "/") {
+		path = "/" + path
+	}
+	target, err := url.ParseRequestURI(path)
+	if err != nil || strings.Contains(target.RawQuery, " ") {
+		return nil, E.New("invalid WebSocket request target")
+	}
+	requestURL := *target
 	if tlsConfig == nil {
 		requestURL.Scheme = "ws"
 	} else {
 		requestURL.Scheme = "wss"
 	}
 	requestURL.Host = serverAddr.String()
-	requestURL.Path = options.Path
-	err := sHTTP.URLSetPath(&requestURL, options.Path)
-	if err != nil {
-		return nil, E.Cause(err, "parse path")
-	}
-	if !strings.HasPrefix(requestURL.Path, "/") {
-		requestURL.Path = "/" + requestURL.Path
-	}
 	headers := options.Headers.Build()
 	if host := headers.Get("Host"); host != "" {
 		headers.Del("Host")
