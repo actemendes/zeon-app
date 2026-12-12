@@ -7,6 +7,7 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:grpc/grpc.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
+import 'package:package_info_plus/package_info_plus.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:zeon/bootstrap.dart';
 import 'package:zeon/core/app_info/app_info_provider.dart';
@@ -32,6 +33,7 @@ import 'package:zeon/zeoncore/vpn_session_snapshot.dart';
 import 'package:zeon/zeoncore/zeon_core_service.dart';
 import 'package:zeon/zeoncore/zeon_core_service_provider.dart';
 
+import 'android_personal_tiers.dart';
 import 'runtime_core_snapshot.dart' show resolveRuntimeLeaf, retryWhileTransient, safeId, trimNativeTag;
 import 'runtime_p03_r17_validation.dart';
 
@@ -80,12 +82,6 @@ class _AndroidRuntimeHarness {
   ConnectionNotifier get notifier => container.read(connectionNotifierProvider.notifier);
 
   Future<void> initialize({required bool importing}) async {
-    if (!Platform.isAndroid || !_runtimeGuard || _buildType != 'android-runtime-validation') {
-      throw StateError('Dedicated Android runtime build is required');
-    }
-    if (!RegExp(r'^[0-9a-f]{40}$').hasMatch(_sourceSha) || _buildUtc.isEmpty) {
-      throw StateError('Android runtime provenance is missing');
-    }
     await container.read(connectionNotifierProvider.future).timeout(const Duration(minutes: 4));
     await container.read(Preferences.introCompleted.notifier).update(true);
     if (!importing && container.read(activeProfileProvider).valueOrNull == null) {
@@ -754,15 +750,36 @@ Future<void> main() async {
     'started_utc': started.toIso8601String(),
   };
   try {
-    if (!Platform.isAndroid || !_runtimeGuard) throw StateError('Dedicated Android runtime build is required');
+    if (!Platform.isAndroid || !_runtimeGuard || _buildType != 'android-runtime-validation') {
+      throw StateError('Dedicated Android runtime build is required');
+    }
+    if (!RegExp(r'^[0-9a-f]{40}$').hasMatch(_sourceSha) || _buildUtc.isEmpty) {
+      throw StateError('Android runtime provenance is missing');
+    }
     final directory = await getApplicationSupportDirectory();
     resultFile = File('${directory.path}/android-runtime-result.json');
     final scenarioFile = File('${directory.path}/android-runtime-scenario.txt');
     final scenario = await scenarioFile.exists() ? (await scenarioFile.readAsString()).trim() : 'legacy';
-    if (!const {'legacy', 'auto-exclusions', 'subscription', 'subscription-snapshot'}.contains(scenario)) {
+    if (!const {
+      'legacy',
+      'auto-exclusions',
+      'subscription',
+      'subscription-snapshot',
+      'personal-tiers',
+    }.contains(scenario)) {
       throw StateError('Unsupported Android runtime scenario');
     }
     result['scenario'] = scenario;
+    if (scenario == 'personal-tiers') {
+      result['phase'] = 'package';
+      if ((await PackageInfo.fromPlatform()).packageName != 'com.zeon.hiddify.v170qa') {
+        throw StateError('Isolated Android QA package required');
+      }
+      // Skip the regular account bootstrap. This scenario must remain offline.
+      await runPersonalTiers(result).timeout(const Duration(minutes: 2));
+      result['verdict'] = 'PASS';
+      return;
+    }
     String? subscription;
     final snapshot = scenario == 'subscription-snapshot';
     if (scenario == 'subscription' || snapshot) {
@@ -804,7 +821,8 @@ Future<void> main() async {
     result.addAll({
       'verdict': 'FAIL',
       'error_type': error.runtimeType.toString(),
-      if (result['scenario'] != 'subscription' && result['scenario'] != 'subscription-snapshot') ...{
+      if (result['scenario'] == 'personal-tiers') 'stack': stackTrace.toString().split('\n').take(8).toList(),
+      if (!const {'subscription', 'subscription-snapshot', 'personal-tiers'}.contains(result['scenario'])) ...{
         'error': error.toString(),
         'stack': stackTrace.toString().split('\n').take(12).toList(),
       },
