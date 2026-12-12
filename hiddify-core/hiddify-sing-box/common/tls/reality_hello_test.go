@@ -17,7 +17,7 @@ import (
 )
 
 func TestRealityHybridClientHello(t *testing.T) {
-	for _, fingerprint := range []string{"chrome", "firefox", "edge", "safari", "360", "qq", "ios", "android", "random", "randomized"} {
+	for _, fingerprint := range []string{"chrome", "firefox", "hellofirefox_120", "HelloFirefox_120", "edge", "safari", "360", "qq", "ios", "android", "random", "randomized"} {
 		t.Run(fingerprint, func(t *testing.T) {
 			id, err := uTLSClientHelloID(fingerprint)
 			if err != nil {

@@ -310,6 +310,10 @@ func uTLSClientHelloID(name string) (utls.ClientHelloID, error) {
 		return utls.HelloChrome_Auto, nil
 	case "firefox":
 		return utls.HelloFirefox_Auto, nil
+	case "hellofirefox_120", "HelloFirefox_120":
+		// Xray profiles can specify a versioned uTLS name. Keep that
+		// version pinned even when HelloFirefox_Auto changes upstream.
+		return utls.HelloFirefox_120, nil
 	case "edge":
 		return utls.HelloEdge_Auto, nil
 	case "safari":
