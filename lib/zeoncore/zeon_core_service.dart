@@ -1551,6 +1551,7 @@ class ZeonCoreService with InfraLogger {
       ],
     );
     map["rules"] = rulePlan.priorityRules;
+    if (rulePlan.automaticRuleCount > 0) map["automatic-rule-count"] = rulePlan.automaticRuleCount;
     map["profile-rules"] = rulePlan.profileRules;
 
     loggy.info(

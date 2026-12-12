@@ -9,6 +9,7 @@ import (
 	"net/netip"
 	"net/url"
 	"os"
+	"slices"
 	"sort"
 	"strings"
 	sync "sync"
@@ -1183,21 +1184,24 @@ func setRoutingOptions(options *option.Options, hopt *HiddifyOptions) error {
 	})
 	appendInternalDirectRoutes(&dnsRules, &routeRules, options, hopt)
 
-	earlyRouteRules := buildUserRouteRules(hopt.Rules)
-	earlyDNSRules := buildUserDNSRules(hopt.Rules, hopt)
-	earlyRuleCount := len(hopt.Rules)
-	// Explicit user rules precede profile policy in every preset. Russia moves
-	// profile/global rules to its strict late stage after RU destinations.
+	// Mandatory and explicit user rules keep their priority. The generated
+	// DIRECT catch-all and package routes must not short-circuit ad rejection
+	// for a connection whose address was already resolved by the application.
+	split := len(hopt.Rules)
+	if n := hopt.AutomaticRuleCount; n > 0 && n <= split {
+		split -= n
+	}
+	routeRules = append(routeRules, buildUserRouteRules(hopt.Rules[:split])...)
+	dnsRules = append(dnsRules, buildUserDNSRules(hopt.Rules[:split], hopt)...)
+	adsRouteIndex, adsDNSIndex := len(routeRules), len(dnsRules)
+	routeRules = append(routeRules, buildUserRouteRules(hopt.Rules[split:])...)
+	dnsRules = append(dnsRules, buildUserDNSRules(hopt.Rules[split:], hopt)...)
+	// Russia still places profile policy after RU destinations.
 	if hopt.Region != "ru" {
-		earlyRouteRules = append(earlyRouteRules, buildUserRouteRules(hopt.ProfileRules)...)
-		earlyDNSRules = append(earlyDNSRules, buildUserDNSRules(hopt.ProfileRules, hopt)...)
-		earlyRuleCount += len(hopt.ProfileRules)
+		routeRules = append(routeRules, buildUserRouteRules(hopt.ProfileRules)...)
+		dnsRules = append(dnsRules, buildUserDNSRules(hopt.ProfileRules, hopt)...)
 	}
-	if len(earlyRouteRules) > 0 {
-		fmt.Printf("Applying early route rules: configured=%d active=%d\n", earlyRuleCount, len(earlyRouteRules))
-		routeRules = append(routeRules, earlyRouteRules...)
-	}
-	dnsRules = append(dnsRules, earlyDNSRules...)
+	hasAutomaticRoutes := len(routeRules) > adsRouteIndex
 	// {
 	// 	Type: C.RuleTypeDefault,
 	// 	DefaultOptions: option.DefaultRule{
@@ -1380,7 +1384,11 @@ func setRoutingOptions(options *option.Options, hopt *HiddifyOptions) error {
 			adsRouteRuleSets = append([]string{managedAdsTag}, adsRouteRuleSets...)
 			adsDNSRuleSets = append([]string{managedAdsTag}, adsDNSRuleSets...)
 		}
-		routeRules = append(routeRules, option.Rule{
+		// With no automatic route to preempt, keep LAN before the block list.
+		if !hasAutomaticRoutes {
+			adsRouteIndex = len(routeRules)
+		}
+		routeRules = slices.Insert(routeRules, adsRouteIndex, option.Rule{
 			Type: C.RuleTypeDefault,
 			DefaultOptions: option.DefaultRule{
 				RawDefaultRule: option.RawDefaultRule{
@@ -1394,9 +1402,8 @@ func setRoutingOptions(options *option.Options, hopt *HiddifyOptions) error {
 				},
 			},
 		})
-		dnsRules = append(dnsRules, option.DefaultDNSRule{
+		dnsRules = slices.Insert(dnsRules, adsDNSIndex, option.DefaultDNSRule{
 			RawDefaultDNSRule: option.RawDefaultDNSRule{
-
 				RuleSet: adsDNSRuleSets,
 			},
 			DNSRuleAction: rejectDnsAction,

@@ -347,6 +347,7 @@ void main() {
         {'enabled': true, 'name': 'user', 'outbound': 0},
       ],
       managedApplicationRules: const [
+        {'enabled': true, 'name': 'duplicate of user', 'outbound': 0},
         {
           'enabled': true,
           'name': 'managed',
@@ -357,6 +358,7 @@ void main() {
     );
 
     expect(plan.priorityRules.map((rule) => rule['name']), [null, 'user', 'managed']);
+    expect(plan.automaticRuleCount, 1);
     expect(plan.profileRules.map((rule) => rule['name']), ['profile']);
   });
 

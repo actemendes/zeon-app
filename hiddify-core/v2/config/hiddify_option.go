@@ -36,6 +36,10 @@ type HiddifyOptions struct {
 	SmartActiveDebugCandidateScore   int    `json:"smart_active_debug_candidate_score,omitempty"`
 	// GeoIPPath        string      `json:"geoip-path"`
 	// GeoSitePath      string      `json:"geosite-path"`
+	// The last N entries of Rules are managed app routes and the include-mode
+	// fallback. Legacy callers supply only explicit rules and leave this zero.
+	AutomaticRuleCount int `json:"automatic-rule-count,omitempty"`
+
 	Rules        []Rule      `json:"rules,omitempty" overridable:"true"`
 	ProfileRules []Rule      `json:"profile-rules,omitempty" overridable:"true"`
 	Warp         WarpOptions `json:"warp,omitempty"`

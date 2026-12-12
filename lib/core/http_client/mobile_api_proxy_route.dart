@@ -46,30 +46,38 @@ abstract final class MobileApiProxyRoute {
   /// Separates early user policy from late profile/global policy.
   ///
   /// Explicit user rules are evaluated immediately after the mandatory route.
+  /// Older cores still receive one ordered list. New cores can insert ad
+  /// rejection before the automatic app routes and include-mode fallback.
   /// Profile-provided rules retain their relative order but are sent in a
   /// separate bucket so the Russia builder can place them after RU DIRECT
   /// destination rules.
-  static ({List<Map<String, dynamic>> priorityRules, List<Map<String, dynamic>> profileRules}) planCoreRules({
+  static ({
+    List<Map<String, dynamic>> priorityRules,
+    int automaticRuleCount,
+    List<Map<String, dynamic>> profileRules,
+  }) planCoreRules({
     required List<Map<String, dynamic>> configuredRules,
     required List<Map<String, dynamic>> userRules,
     List<Map<String, dynamic>> managedApplicationRules = const <Map<String, dynamic>>[],
     String baseUrl = apiBaseUrl,
   }) {
     final mandatoryRule = ruleFor(baseUrl)?.toCoreJson();
+    final seen = <String>{};
     final priority = _distinctCoreRules(<Map<String, dynamic>>[
       if (mandatoryRule != null) mandatoryRule,
       ...userRules,
-      ...managedApplicationRules,
-    ]);
-    final priorityKeys = priority.map(_coreRuleKey).toSet();
-    final profile = _distinctCoreRules(
-      configuredRules.where((rule) => !priorityKeys.contains(_coreRuleKey(rule))).toList(),
-    );
+    ], seen);
+    final automatic = _distinctCoreRules(managedApplicationRules, seen);
+    final profile = _distinctCoreRules(configuredRules, seen);
 
     // zeon-core sorts every enabled rule by list_order before compiling the
     // sing-box config. Re-number each transport bucket so that boundary cannot
     // undo its intended relative order. Persisted rules are untouched.
-    return (priorityRules: _withSequentialCoreOrder(priority), profileRules: _withSequentialCoreOrder(profile));
+    return (
+      priorityRules: _withSequentialCoreOrder([...priority, ...automatic]),
+      automaticRuleCount: automatic.length,
+      profileRules: _withSequentialCoreOrder(profile),
+    );
   }
 
   static SingboxRule? ruleFor(String baseUrl) {
@@ -111,8 +119,7 @@ abstract final class MobileApiProxyRoute {
     return _isSecure(uri.scheme) ? 443 : 80;
   }
 
-  static List<Map<String, dynamic>> _distinctCoreRules(List<Map<String, dynamic>> rules) {
-    final seen = <String>{};
+  static List<Map<String, dynamic>> _distinctCoreRules(List<Map<String, dynamic>> rules, Set<String> seen) {
     final result = <Map<String, dynamic>>[];
     for (final rule in rules) {
       final key = _coreRuleKey(rule);

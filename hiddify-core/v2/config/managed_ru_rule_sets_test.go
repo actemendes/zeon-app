@@ -93,6 +93,63 @@ func TestManagedAdsAppliesInRussiaAndGlobalOnlyWhenEnabled(t *testing.T) {
 	}
 }
 
+func TestAdRejectionBeforeAutomaticRoutesAndProfileDNS(t *testing.T) {
+	for _, region := range []string{"ru", "other"} {
+		t.Run(region, func(t *testing.T) {
+			hopt := DefaultHiddifyOptions()
+			hopt.Region = region
+			hopt.BlockAds = true
+			hopt.Rules = []Rule{
+				{Enabled: true, Outbound: Outbound_proxy, DomainSuffixes: []string{"api.example"}},
+				{Enabled: true, Outbound: Outbound_direct, DomainSuffixes: []string{"allow.adfox.ru"}, ListOrder: 1},
+				{Enabled: true, Outbound: Outbound_proxy, PackageNames: []string{"com.example.player"}, ListOrder: 2},
+				{Enabled: true, Outbound: Outbound_direct, PortRanges: []string{"1:65535"}, ListOrder: 3},
+			}
+			hopt.AutomaticRuleCount = 2
+			hopt.ProfileRules = []Rule{
+				{Enabled: true, Outbound: Outbound_proxy, DomainSuffixes: []string{"adfox.ru"}},
+			}
+			opts := option.Options{DNS: &option.DNSOptions{}}
+			if err := setRoutingOptions(&opts, hopt); err != nil {
+				t.Fatal(err)
+			}
+
+			routes := opts.Route.Rules
+			api := indexRouteDomainSuffix(routes, "api.example")
+			user := indexRouteDomainSuffix(routes, "allow.adfox.ru")
+			ads := indexRejectedRuleSet(routes, RUAdListHardcodedRuleSetTag)
+			app, fallback, dnsAds := -1, -1, -1
+			for i, rule := range routes {
+				if containsString(rule.DefaultOptions.PackageName, "com.example.player") {
+					app = i
+				}
+				if containsString(rule.DefaultOptions.PortRange, "1:65535") {
+					fallback = i
+				}
+			}
+			if !(0 <= api && api < user && user < ads && ads < app && app < fallback) {
+				t.Fatalf("route order: api=%d user=%d ads=%d app=%d fallback=%d", api, user, ads, app, fallback)
+			}
+			if routes[app].DefaultOptions.RouteOptions.Outbound != OutboundMainDetour ||
+				routes[fallback].DefaultOptions.RouteOptions.Outbound != OutboundDirectTag {
+				t.Fatal("automatic routes must still handle allowed traffic")
+			}
+
+			for i, rule := range opts.DNS.Rules {
+				if rule.DefaultOptions.Action == C.RuleActionTypePredefined &&
+					containsString(rule.DefaultOptions.RuleSet, RUAdListHardcodedRuleSetTag) {
+					dnsAds = i
+				}
+			}
+			dnsUser := indexDNSDomainSuffix(opts.DNS.Rules, "allow.adfox.ru", DNSMultiDirectTag)
+			dnsProfile := indexDNSDomainSuffix(opts.DNS.Rules, "adfox.ru", DNSMultiRemoteTag)
+			if !(0 <= dnsUser && dnsUser < dnsAds && dnsAds < dnsProfile) {
+				t.Fatalf("DNS order: user=%d ads=%d profile=%d", dnsUser, dnsAds, dnsProfile)
+			}
+		})
+	}
+}
+
 func TestEmbeddedAdsFallbackAppliesWithoutManagedRelease(t *testing.T) {
 	previousPath := managedRURuleSetBundleFile
 	managedRURuleSetBundleFile = filepath.Join(t.TempDir(), "active.json")
