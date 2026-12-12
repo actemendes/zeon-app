@@ -22,6 +22,8 @@ import 'package:zeon/features/profile/personal/personal_servers_service.dart';
 import 'package:zeon/features/profile/personal/personal_sync.dart';
 import 'package:zeon/zeoncore/zeon_core_service_provider.dart';
 
+import 'android_personal_protocols.dart';
+
 const _url = 'https://$canonicalZeonProfileHost/open/qa-personal-tiers';
 const _personal = 'vless://00000000-0000-4000-8000-000000000002@personal.example.org:443#QA-Home';
 
@@ -266,6 +268,7 @@ Future<void> runPersonalTiers(Map<String, Object?> result) async {
         _nodes(await runtime.readAsString()).single['server'] != 'managed-2.example.org') {
       throw StateError('Unexpected pool after deletion');
     }
+    await runPersonalProtocolChecks(service, result);
     result['phase'] = 'cleanup';
     if ((await repo.deleteById(profileId, true).run()).isLeft() || await source.watchProfilesCount().first != 0) {
       throw StateError('Cleanup failed');

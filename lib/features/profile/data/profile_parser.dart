@@ -954,7 +954,8 @@ class ProfileParser {
     for (final key in stream.keys) {
       if (!key.endsWith('Settings') || !active(stream[key])) continue;
       if (const {'tlsSettings', 'realitySettings', 'tcpSettings', 'rawSettings'}.contains(key)) continue;
-      if (const {'xhttp', 'splithttp'}.contains(network) && const {'xhttpSettings', 'splithttpSettings'}.contains(key)) {
+      if (const {'xhttp', 'splithttp'}.contains(network) &&
+          const {'xhttpSettings', 'splithttpSettings'}.contains(key)) {
         continue;
       }
       if (key != '${network}Settings') return false;
