@@ -453,142 +453,178 @@ class ProfileParser {
     _sanitizeUnsupportedConfigFields(tempFilePath);
   }
 
+  // Convert only proxy leaves. Never import another client's listeners, DNS,
+  // routing, executable settings or synthetic balancer into the running TUN.
   static String? _convertXrayJsonLinesToUriList(String content) {
     final output = <String>[];
-    var convertedAny = false;
+    final grouped = <String, String>{};
+    var converted = false;
 
-    for (final rawLine in content.split('\n')) {
+    String? finish() {
+      // Some providers include a synthetic "Auto" profile with a copy of
+      // every leaf. Prefer the named individual profiles, but keep unique
+      // members of a standalone balancer for ZEON's own Auto selector.
+      final known = output.map((link) => link.split('#').first).toSet();
+      for (final entry in grouped.entries) {
+        if (!known.contains(entry.key)) output.add(entry.value);
+      }
+      return converted ? output.join('\n') : null;
+    }
+
+    void append(dynamic value) {
+      if (value is List) {
+        for (final item in value) {
+          append(item);
+        }
+        return;
+      }
+      if (value is String) {
+        if (_isUriLine(value.trim())) output.add(value.trim());
+        return;
+      }
+      final root = _asMap(value);
+      if (root == null) return;
+      if (root["outbounds"] == null && root["protocol"] == null) {
+        for (final key in ["items", "configs", "data", "servers"]) {
+          final entries = root[key];
+          if (entries is List || (key == "data" && entries is Map)) {
+            append(entries);
+            break;
+          }
+        }
+        return;
+      }
+      final outbounds = root["outbounds"] == null ? [root] : _asList(root["outbounds"]);
+      final balanced = _asList(_asMap(root["routing"])?["balancers"]).isNotEmpty;
+      for (final item in outbounds) {
+        final outbound = _asMap(item);
+        if (outbound == null) continue;
+        final name =
+            (balanced ? _stringValue(outbound["tag"]) : null) ??
+            _stringValue(root["remarks"]) ??
+            _stringValue(root["name"]) ??
+            _stringValue(outbound["tag"]) ??
+            "proxy";
+        if (_isAutoServerConfigName(name)) continue;
+        try {
+          for (final link in _xrayProxyLinks(outbound, name)) {
+            if (balanced) {
+              grouped[link.split('#').first] = link;
+            } else {
+              output.add(link);
+            }
+            converted = true;
+          }
+        } on FormatException {
+          // A malformed peer must not discard the remainder of a subscription.
+        } on ArgumentError {
+          continue;
+        }
+      }
+    }
+
+    // Decode the entire document first. Splitting a formatted array by newline
+    // can silently discard every profile except its last object.
+    if (content.startsWith('{') || content.startsWith('[')) {
+      try {
+        append(jsonDecode(content));
+        return finish();
+      } on FormatException {
+        // Providers also emit NDJSON mixed with ordinary proxy links.
+      }
+    }
+    for (final rawLine in const LineSplitter().convert(content)) {
       final line = rawLine.trim();
-      if (line.isEmpty) continue;
-
       if (_isUriLine(line)) {
         output.add(line);
-        continue;
-      }
-
-      if (!line.startsWith('{')) {
-        continue;
-      }
-
-      try {
-        final map = _asMap(jsonDecode(line));
-        if (map == null) continue;
-        final uri = _convertXrayJsonLineToUri(map);
-        if (uri == null || uri.isEmpty) continue;
-        output.add(uri);
-        convertedAny = true;
-      } catch (_) {
-        // Ignore invalid JSON lines.
+      } else if (line.startsWith('{') || line.startsWith('[')) {
+        try {
+          append(jsonDecode(line));
+        } on FormatException {
+          continue;
+        }
       }
     }
-
-    if (!convertedAny) {
-      return null;
-    }
-    if (output.isEmpty) {
-      return null;
-    }
-
-    return output.join('\n');
+    return finish();
   }
 
   static bool _isUriLine(String line) {
     return RegExp('^[a-zA-Z][a-zA-Z0-9+.-]*://').hasMatch(line);
   }
 
-  static String? _convertXrayJsonLineToUri(Map<String, dynamic> root) {
-    final outboundsRaw = root["outbounds"];
-    if (outboundsRaw is! List || outboundsRaw.isEmpty) return null;
-
-    final outbound = _pickPrimaryXrayProxyOutbound(outboundsRaw);
-    if (outbound == null) return null;
-
+  static Iterable<String> _xrayProxyLinks(Map<String, dynamic> outbound, String remarks) sync* {
     final protocol = _stringValue(outbound["protocol"])?.toLowerCase();
-    if (protocol == null || protocol.isEmpty) return null;
-
-    final remarks = _stringValue(root["remarks"]) ?? _stringValue(outbound["tag"]) ?? "proxy";
-
-    switch (protocol) {
-      case "vless":
-        return _buildVlessUri(outbound, remarks);
-      case "trojan":
-        return _buildTrojanUri(outbound, remarks);
-      case "hysteria":
-      case "hysteria2":
-      case "hy2":
-        return _buildHysteriaUri(outbound, remarks, protocol: protocol);
-      default:
-        return null;
-    }
-  }
-
-  static Map<String, dynamic>? _pickPrimaryXrayProxyOutbound(List<dynamic> outbounds) {
-    final proxyProtocols = <String>{"vless", "trojan", "hysteria", "hysteria2", "hy2"};
-
-    Map<String, dynamic>? fallback;
-    for (final item in outbounds) {
-      final outbound = _asMap(item);
-      if (outbound == null) continue;
-      final protocol = _stringValue(outbound["protocol"])?.toLowerCase();
-      if (protocol == null || !proxyProtocols.contains(protocol)) continue;
-      fallback ??= outbound;
-      final tag = _stringValue(outbound["tag"])?.toLowerCase() ?? "";
-      if (tag == "proxy") return outbound;
-      if (tag.startsWith("proxy")) return outbound;
-    }
-    return fallback;
-  }
-
-  static String? _buildVlessUri(Map<String, dynamic> outbound, String remarks) {
     final settings = _asMap(outbound["settings"]);
-    final vnext = _asList(settings?["vnext"]);
-    final server = vnext.isNotEmpty ? _asMap(vnext.first) : null;
-    final users = _asList(server?["users"]);
-    final user = users.isNotEmpty ? _asMap(users.first) : null;
-    final uuid = _stringValue(user?["id"]);
-    final host = _stringValue(server?["address"]);
-    final port = _intValue(server?["port"]);
-    if (uuid == null || host == null || port == null) return null;
-
-    final params = <String, String>{};
-    final flow = _stringValue(user?["flow"]);
-    if (flow != null && flow.isNotEmpty) params["flow"] = flow;
-    final encryption = _stringValue(user?["encryption"]);
-    if (encryption != null && encryption.isNotEmpty && encryption.toLowerCase() != "none") {
-      params["encryption"] = encryption;
+    if (protocol == null || settings == null) return;
+    final stream = _asMap(outbound["streamSettings"]);
+    final sockopt = _asMap(stream?["sockopt"]);
+    // Flattening a chain would send traffic to a different first hop.
+    if (_stringValue(_asMap(outbound["proxySettings"])?["tag"]) != null ||
+        _stringValue(sockopt?["dialerProxy"]) != null) {
+      return;
     }
-    params.addAll(_xrayTransportParams(outbound));
-
-    final uri = Uri(
-      scheme: "vless",
-      userInfo: uuid,
-      host: host,
-      port: port,
-      queryParameters: params.isEmpty ? null : params,
-      fragment: remarks,
-    );
-    return uri.toString();
-  }
-
-  static String? _buildTrojanUri(Map<String, dynamic> outbound, String remarks) {
-    final settings = _asMap(outbound["settings"]);
-    final servers = _asList(settings?["servers"]);
-    final server = servers.isNotEmpty ? _asMap(servers.first) : null;
-    final password = _stringValue(server?["password"]);
-    final host = _stringValue(server?["address"]);
-    final port = _intValue(server?["port"]);
-    if (password == null || host == null || port == null) return null;
-
+    if (protocol == "hysteria" || protocol == "hysteria2" || protocol == "hy2") {
+      final link = _buildHysteriaUri(outbound, remarks, protocol: protocol);
+      if (link != null) yield link;
+      return;
+    }
+    if (protocol != "vless" && protocol != "trojan" && protocol != "vmess") return;
     final params = _xrayTransportParams(outbound);
-    final uri = Uri(
-      scheme: "trojan",
-      userInfo: password,
-      host: host,
-      port: port,
-      queryParameters: params.isEmpty ? null : params,
-      fragment: remarks,
-    );
-    return uri.toString();
+    if (params["security"] == "reality" && params["pbk"] == null) return;
+    final peers = settings[protocol == "trojan" ? "servers" : "vnext"] ?? [settings];
+    for (final peer in _asList(peers)) {
+      final server = _asMap(peer);
+      final host = _stringValue(server?["address"]);
+      final port = _intValue(server?["port"]);
+      if (server == null || host == null || port == null || port < 1 || port > 65535) continue;
+      if (protocol == "trojan") {
+        final password = _stringValue(server["password"]);
+        if (password == null) continue;
+        yield Uri(
+          scheme: protocol,
+          userInfo: Uri.encodeComponent(password),
+          host: host,
+          port: port,
+          queryParameters: params.isEmpty ? null : params,
+          fragment: remarks,
+        ).toString();
+        continue;
+      }
+      for (final entry in _asList(server["users"] ?? [server])) {
+        final user = _asMap(entry);
+        final id = _stringValue(user?["id"]);
+        if (user == null || id == null) continue;
+        if (protocol == "vmess") {
+          final body = jsonEncode({
+            ...params,
+            "v": "2",
+            "ps": remarks,
+            "add": host,
+            "port": port,
+            "id": id,
+            "aid": user["alterId"] ?? 0,
+            "scy": user["security"] ?? "auto",
+            "net": params["type"] ?? "tcp",
+            "tls": params["security"] ?? "",
+            if (params["serviceName"] != null) "path": params["serviceName"],
+          });
+          yield "vmess://${base64Encode(utf8.encode(body))}";
+          continue;
+        }
+        final flow = _stringValue(user["flow"]) ?? _stringValue(settings["flow"]);
+        final packet = _stringValue(user["packetEncoding"] ?? user["packet_encoding"] ?? settings["packetEncoding"]);
+        final encryption = _stringValue(user["encryption"]);
+        if (encryption != null && encryption.toLowerCase() != "none") continue;
+        yield Uri(
+          scheme: protocol,
+          userInfo: id,
+          host: host,
+          port: port,
+          fragment: remarks,
+          queryParameters: {...params, if (flow != null) "flow": flow, if (packet != null) "packetEncoding": packet},
+        ).toString();
+      }
+    }
   }
 
   static String? _buildHysteriaUri(Map<String, dynamic> outbound, String remarks, {required String protocol}) {
@@ -641,19 +677,21 @@ class ProfileParser {
     final stream = _asMap(outbound["streamSettings"]);
     if (stream == null) return params;
 
-    final security = _stringValue(stream["security"]);
+    final security = _stringValue(stream["security"])?.toLowerCase();
     if (security != null && security.isNotEmpty && security.toLowerCase() != "none") {
       params["security"] = security;
     }
 
-    final network = _stringValue(stream["network"]);
+    final network = _stringValue(stream["network"])?.toLowerCase();
     if (network != null && network.isNotEmpty && network != "tcp") {
       params["type"] = network;
     }
 
     final tlsSettings = _asMap(stream["tlsSettings"]);
     final realitySettings = _asMap(stream["realitySettings"]);
-    final sni = _stringValue(realitySettings?["serverName"]) ?? _stringValue(tlsSettings?["serverName"]);
+    final sni =
+        _stringValue(realitySettings?["serverName"] ?? realitySettings?["server_name"]) ??
+        _stringValue(tlsSettings?["serverName"] ?? tlsSettings?["server_name"]);
     if (sni != null && sni.isNotEmpty) params["sni"] = sni;
 
     final fp = _stringValue(realitySettings?["fingerprint"]) ?? _stringValue(tlsSettings?["fingerprint"]);
@@ -673,13 +711,16 @@ class ProfileParser {
       if (alpn.isNotEmpty) params["alpn"] = alpn.replaceAll(' ', ',');
     }
 
-    final pbk = _stringValue(realitySettings?["publicKey"]);
+    final pbk = _stringValue(
+      realitySettings?["publicKey"] ?? realitySettings?["password"] ?? realitySettings?["public_key"],
+    );
     if (pbk != null && pbk.isNotEmpty) params["pbk"] = pbk;
-    final sid = _stringValue(realitySettings?["shortId"]);
+    final sid = _stringValue(realitySettings?["shortId"] ?? realitySettings?["short_id"]);
     if (sid != null && sid.isNotEmpty) params["sid"] = sid;
 
-    final wsSettings = _asMap(stream["wsSettings"]);
-    final wsHost = _stringValue(_asMap(wsSettings?["headers"])?["Host"]);
+    final wsSettings = _asMap(stream["wsSettings"] ?? stream["httpupgradeSettings"]);
+    final wsHeaders = _asMap(wsSettings?["headers"]);
+    final wsHost = _stringValue(wsSettings?["host"] ?? wsHeaders?["Host"] ?? wsHeaders?["host"]);
     final wsPath = _stringValue(wsSettings?["path"]);
     if (wsHost != null && wsHost.isNotEmpty) params["host"] = wsHost;
     if (wsPath != null && wsPath.isNotEmpty) params["path"] = wsPath;
@@ -690,7 +731,7 @@ class ProfileParser {
       params["serviceName"] = serviceName;
     }
 
-    final xhttpSettings = _asMap(stream["xhttpSettings"]);
+    final xhttpSettings = _asMap(stream["xhttpSettings"] ?? stream["splithttpSettings"]);
     final xhttpHost = _stringValue(xhttpSettings?["host"]);
     final xhttpPath = _stringValue(xhttpSettings?["path"]);
     final xhttpMode = _stringValue(xhttpSettings?["mode"]);
@@ -698,6 +739,25 @@ class ProfileParser {
     if (xhttpPath != null && xhttpPath.isNotEmpty) params["path"] = xhttpPath;
     if (xhttpMode != null && xhttpMode.isNotEmpty) params["mode"] = xhttpMode;
 
+    if (xhttpSettings != null) {
+      final extra = {
+        for (final key in [
+          "headers",
+          "xPaddingBytes",
+          "noGRPCHeader",
+          "noSSEHeader",
+          "scMaxEachPostBytes",
+          "scMinPostsIntervalMs",
+          "scMaxBufferedPosts",
+          "scStreamUpServerSecs",
+          "xmux",
+          "downloadSettings",
+        ])
+          if (xhttpSettings[key] != null) key: xhttpSettings[key],
+        ...?_asMap(xhttpSettings["extra"]),
+      };
+      if (extra.isNotEmpty) params["extra"] = jsonEncode(extra);
+    }
     return params;
   }
 
