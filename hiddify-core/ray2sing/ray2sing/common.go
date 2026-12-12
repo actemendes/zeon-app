@@ -70,19 +70,21 @@ func getTLSOptions(decoded map[string]string) T.OutboundTLSOptionsContainer {
 			Fingerprint: fp,
 		}
 	}
+	// REALITY is a TLS transport. Xray also uses it with Trojan.
+	if decoded["security"] == "reality" {
+		tlsOptions.Reality = &option.OutboundRealityOptions{
+			Enabled:   true,
+			PublicKey: decoded["pbk"],
+			ShortID:   decoded["sid"],
+		}
+	}
 
 	if alpn, ok := decoded["alpn"]; ok && alpn != "" {
-		net := getOneOfN(decoded, "net")
-		if net == "" {
-			net = getOneOfN(decoded, "type")
-		}
-		if net == "httpupgrade" || net == "ws" || net == "grpc" || net == "h2" {
-			tlsOptions.ALPN = []string{"h2", "http/1.1"}
-		} else {
-			tlsOptions.ALPN = strings.Split(alpn, ",")
-			if getALPNversion(tlsOptions.ALPN) == 3 && getOneOfN(decoded, "", "type") == "xhttp" || getOneOfN(decoded, "", "net") == "xhttp" {
-				tlsOptions.UTLS = nil //TODO utls quic has bug
-			}
+		// getTransportOptions already fixes the protocol for WS, HTTPUpgrade
+		// and gRPC. Advertising h2 for a WS upgrade breaks some front ends.
+		tlsOptions.ALPN = strings.Split(alpn, ",")
+		if getALPNversion(tlsOptions.ALPN) == 3 && (decoded["type"] == "xhttp" || decoded["net"] == "xhttp") {
+			tlsOptions.UTLS = nil
 		}
 
 	}
@@ -257,7 +259,7 @@ func getTransportOptions(decoded map[string]string) (*option.V2RayTransportOptio
 		decoded["alpn"] = "h3"
 		transportOptions.Type = C.V2RayTransportTypeQUIC
 
-	case "xhttp":
+	case "xhttp", "splithttp":
 		transportOptions.Type = C.V2RayTransportTypeXHTTP
 		transportOptions.XHTTPOptions = option.V2RayXHTTPOptions{
 			Mode: getOneOfN(decoded, "auto", "mode"),

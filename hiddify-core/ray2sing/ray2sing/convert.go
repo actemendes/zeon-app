@@ -3,7 +3,6 @@ package ray2sing
 import (
 	"context"
 	"fmt"
-	"os"
 	"runtime"
 
 	"strconv"
@@ -150,8 +149,7 @@ func GenerateConfigLite(input string, useXrayWhenPossible bool) (*option.Options
 			outend, err := processSingleConfig(chain, useXrayWhenPossible)
 
 			if err != nil {
-				fmt.Fprintf(os.Stderr, "Error in %s \n %v\n", config, err)
-
+				// Neither the link nor the parser error is safe to log.
 				continue
 			}
 
@@ -212,7 +210,7 @@ func Ray2SingboxOptions(ctx context.Context, configs string, useXrayWhenPossible
 			stackTrace := make([]byte, 1024)
 			s := runtime.Stack(stackTrace, false)
 			stackStr := fmt.Sprint(string(stackTrace[:s]))
-			err = E.New("Error in Parsing", configs, r, "Stack trace:", stackStr)
+			err = E.New("Error parsing subscription. Stack trace:", stackStr)
 
 		}
 	}()
