@@ -4,6 +4,36 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:zeon/features/profile/data/profile_parser.dart';
 
 void main() {
+  test('imports plain Shadowsocks peers and preserves password delimiters', () {
+    const peer = {'address': 'edge.example', 'port': 443, 'method': 'chacha20-ietf-poly1305', 'password': 'demo:@/%?#'};
+    final outbound = {
+      'protocol': 'shadowsocks',
+      'settings': {
+        'servers': [
+          peer,
+          {...peer, 'plugin': 'unsupported'},
+        ],
+      },
+    };
+    final content = ProfileParser.normalizeContentForCoreImport(
+      jsonEncode([
+        outbound,
+        {
+          ...outbound,
+          'streamSettings': {'security': 'tls'},
+        },
+        {
+          ...outbound,
+          'streamSettings': {'network': 'ws'},
+        },
+      ]),
+    );
+    final uri = Uri.parse(content.split('\n').single);
+    expect(uri.scheme, 'ss');
+    expect(uri.host, 'edge.example');
+    expect(Uri.decodeComponent(uri.userInfo), 'chacha20-ietf-poly1305:demo:@/%?#');
+  });
+
   final fixtureKey = base64UrlEncode(List.generate(32, (i) => i + 1)).replaceAll('=', '');
 
   Map<String, dynamic> proxy(String tag) => {

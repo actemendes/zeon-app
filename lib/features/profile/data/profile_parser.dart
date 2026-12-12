@@ -216,9 +216,12 @@ class ProfileParser {
       enforceZeonSingBoxSubscriptionUrl(targetUrl),
       tempFilePath,
       cancelToken: cancelToken,
-      userAgent: _ref.read(ConfigOptions.useXrayCoreWhenPossible)
-          ? _httpClient.userAgent.replaceAll("ZEON", "ZEONX")
-          : null,
+      userAgent: subscriptionUserAgent(
+        targetUrl,
+        _httpClient.userAgent,
+        android: Platform.isAndroid,
+        useXray: _ref.read(ConfigOptions.useXrayCoreWhenPossible),
+      ),
       proxyOnly: proxyOnly,
       directOnly: directOnly,
       disableRetry: disableRetry,
@@ -647,6 +650,42 @@ class ProfileParser {
       if (link != null) yield link;
       return;
     }
+    if (protocol == "shadowsocks") {
+      // Plain TCP only. Never silently drop a tunnel, plugin or TLS layer.
+      final network = _stringValue(stream?["network"])?.toLowerCase() ?? "tcp";
+      if (!const {"tcp", "raw"}.contains(network) ||
+          (_stringValue(stream?["security"]) ?? "none") != "none" ||
+          stream?["tcpSettings"] != null ||
+          stream?["rawSettings"] != null ||
+          settings["plugin"] != null ||
+          settings["uot"] == true)
+        return;
+      for (final peer in _asList(settings["servers"] ?? [settings])) {
+        final server = _asMap(peer);
+        final host = _xrayHost(server?["address"]);
+        final port = _intValue(server?["port"]);
+        final method = _stringValue(server?["method"]);
+        final password = server?["password"];
+        if (host == null ||
+            port == null ||
+            port < 1 ||
+            port > 65535 ||
+            method == null ||
+            password is! String ||
+            password.isEmpty ||
+            server?["plugin"] != null ||
+            server?["uot"] == true)
+          continue;
+        yield Uri(
+          scheme: "ss",
+          userInfo: '${Uri.encodeComponent(method)}:${Uri.encodeComponent(password)}',
+          host: host,
+          port: port,
+          fragment: remarks,
+        ).toString();
+      }
+      return;
+    }
     if (protocol != "vless" && protocol != "trojan" && protocol != "vmess") return;
     final params = _xrayTransportParams(outbound);
     final peers = settings[protocol == "trojan" ? "servers" : "vnext"] ?? [settings];
@@ -982,9 +1021,12 @@ class ProfileParser {
             line,
             tmpPath,
             cancelToken: cancelToken,
-            userAgent: ref.read(ConfigOptions.useXrayCoreWhenPossible)
-                ? httpClient.userAgent.replaceAll('ZEON', 'ZEONX')
-                : null,
+            userAgent: subscriptionUserAgent(
+              line,
+              httpClient.userAgent,
+              android: Platform.isAndroid,
+              useXray: ref.read(ConfigOptions.useXrayCoreWhenPossible),
+            ),
             proxyOnly: proxyOnly,
             directOnly: directOnly,
             disableRetry: disableRetry,

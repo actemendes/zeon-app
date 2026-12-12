@@ -2,6 +2,21 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:zeon/features/profile/data/subscription_url_policy.dart';
 
 void main() {
+  test('Android external subscriptions request sing-box without advertising Clash YAML', () {
+    const agent = 'ZEON/1.7.0 (android) like ClashMeta v2ray sing-box';
+    String? requestAgent(String url, {bool android = true, bool xray = false}) =>
+        subscriptionUserAgent(url, agent, android: android, useXray: xray);
+    const external = 'https://provider.example/sub/test';
+    expect(requestAgent(external), 'ZEON/1.7.0 (android) sing-box');
+    expect(requestAgent(external, xray: true), 'ZEONX/1.7.0 (android) sing-box');
+    expect(requestAgent(external, android: false), isNull);
+    expect(requestAgent('https://zeon-vps.link.example/open/test'), 'ZEON/1.7.0 (android) sing-box');
+    for (final host in ['api.zeon-vps.online', 'zeon-vps.link', 'ok24-server.com', legacyZeonProfileHost]) {
+      expect(requestAgent('https://$host/open/test'), isNull);
+      expect(requestAgent('https://$host/open/test', xray: true), agent.replaceFirst('ZEON/', 'ZEONX/'));
+    }
+  });
+
   group("canonicalizeZeonProfileUrl", () {
     test("migrates only the exact legacy IPv4 host", () {
       expect(
