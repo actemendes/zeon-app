@@ -1,41 +1,38 @@
 package xhttp
 
 import (
-	common "github.com/sagernet/sing-box/common/xray"
 	"github.com/sagernet/sing-box/common/xray/buf"
 	"github.com/sagernet/sing-box/common/xray/pipe"
 )
 
-// A wrapper around pipe that ensures the size limit is exactly honored.
-//
-// The MultiBuffer pipe accepts any single WriteMultiBuffer call even if that
-// single MultiBuffer exceeds the size limit, and then starts blocking on the
-// next WriteMultiBuffer call. This means that ReadMultiBuffer can return more
-// bytes than the size limit. We work around this by splitting a potentially
-// too large write up into multiple.
 type uploadWriter struct {
 	*pipe.Writer
-	maxLen int32
+	chunkSize int
+}
+
+func newUploadPipe(maxUploadSize int32) (*pipe.Reader, uploadWriter) {
+	// The pipe checks its size before accepting the next buffer. Reserve
+	// room for one whole chunk, even when the POST limit is below buf.Size.
+	chunkSize := min(maxUploadSize, buf.Size)
+	reader, writer := pipe.New(pipe.WithSizeLimit(maxUploadSize - chunkSize))
+	return reader, uploadWriter{writer, int(chunkSize)}
 }
 
 func (w uploadWriter) Write(b []byte) (int, error) {
-	/*
-		capacity := int(w.maxLen - w.Len())
-		if capacity > 0 && capacity < len(b) {
-			b = b[:capacity]
-		}
-	*/
-
-	buffer := buf.MultiBufferContainer{}
-	common.Must2(buffer.Write(b))
-
-	var writed int
-	for _, buff := range buffer.MultiBuffer {
-		err := w.WriteMultiBuffer(buf.MultiBuffer{buff})
+	written := 0
+	for len(b) > 0 {
+		chunk := buf.New()
+		n, err := chunk.Write(b[:min(len(b), w.chunkSize)])
 		if err != nil {
-			return writed, err
+			chunk.Release()
+			return written, err
 		}
-		writed += int(buff.Len())
+		if err := w.WriteMultiBuffer(buf.MultiBuffer{chunk}); err != nil {
+			return written, err
+		}
+		// The reader owns chunk now and may have already released it.
+		written += n
+		b = b[n:]
 	}
-	return writed, nil
+	return written, nil
 }

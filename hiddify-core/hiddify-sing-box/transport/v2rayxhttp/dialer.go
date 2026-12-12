@@ -10,7 +10,6 @@ import (
 	"net/http/httptrace"
 	"sync"
 
-	common "github.com/sagernet/sing-box/common/xray"
 	"github.com/sagernet/sing-box/common/xray/signal/done"
 	"github.com/sagernet/sing-box/option"
 )
@@ -57,7 +56,10 @@ func (c *DefaultDialerClient) OpenStream(ctx context.Context, url string, body i
 	if body != nil {
 		method = "POST" // stream-up/one
 	}
-	req, _ := http.NewRequestWithContext(context.WithoutCancel(ctx), method, url, body)
+	req, err := http.NewRequestWithContext(context.WithoutCancel(ctx), method, url, body)
+	if err != nil {
+		return nil, nil, nil, err
+	}
 	req.Header = c.options.GetRequestHeader(url)
 	if method == "POST" && !c.options.NoGRPCHeader {
 		req.Header.Set("Content-Type", "application/grpc")
@@ -109,7 +111,9 @@ func (c *DefaultDialerClient) PostPacket(ctx context.Context, url string, body i
 		// times, the body is already drained after the first
 		// request
 		requestBuff := new(bytes.Buffer)
-		common.Must(req.Write(requestBuff))
+		if err := req.Write(requestBuff); err != nil {
+			return err
+		}
 		var uploadConn any
 		var h1UploadConn *H1Conn
 		for {

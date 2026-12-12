@@ -19,7 +19,6 @@ import (
 	"github.com/sagernet/sing-box/common/tls"
 	"github.com/sagernet/sing-box/common/xray/buf"
 	"github.com/sagernet/sing-box/common/xray/net"
-	"github.com/sagernet/sing-box/common/xray/pipe"
 	"github.com/sagernet/sing-box/common/xray/signal/done"
 	"github.com/sagernet/sing-box/common/xray/uuid"
 	"github.com/sagernet/sing-box/option"
@@ -125,6 +124,19 @@ func NewClient(ctx context.Context, dialer N.Dialer, serverAddr M.Socksaddr, opt
 func (c *Client) DialContext(ctx context.Context) (net.Conn, error) {
 	options := c.options
 	mode := c.options.Mode
+	if !validPadding(&options.V2RayXHTTPBaseOptions) ||
+		(options.Download != nil && !validPadding(&options.Download.V2RayXHTTPBaseOptions)) {
+		return nil, E.New("invalid XHTTP xPaddingBytes range")
+	}
+	var maxUploadSize int32
+	if mode != "stream-one" && mode != "stream-up" {
+		// Validate before opening the download stream or reserving an Xmux slot.
+		limit := options.GetNormalizedScMaxEachPostBytes()
+		if limit.From <= 0 || limit.To < limit.From {
+			return nil, E.New("invalid XHTTP scMaxEachPostBytes range")
+		}
+		maxUploadSize = limit.Rand()
+	}
 	sessionIdUuid := uuid.New()
 	requestURL := c.getRequestURL(sessionIdUuid.String())
 	requestURL2 := c.getRequestURL2(sessionIdUuid.String())
@@ -153,6 +165,16 @@ func (c *Client) DialContext(ctx context.Context) (net.Conn, error) {
 		},
 	}
 	var err error
+	defer func() {
+		if err != nil {
+			conn.onClose()
+			reader.Close()
+			writer.Close()
+			if conn.reader != nil {
+				conn.reader.Close()
+			}
+		}
+	}()
 	if mode == "stream-one" {
 		requestURL.Path = options.GetNormalizedPath()
 		if xmuxClient != nil {
@@ -182,21 +204,9 @@ func (c *Client) DialContext(ctx context.Context) (net.Conn, error) {
 		}
 		return &conn, nil
 	}
-	scMaxEachPostBytes := options.GetNormalizedScMaxEachPostBytes()
 	scMinPostsIntervalMs := options.GetNormalizedScMinPostsIntervalMs()
-	if scMaxEachPostBytes.From <= buf.Size {
-		panic("`scMaxEachPostBytes` should be bigger than " + strconv.Itoa(buf.Size))
-	}
-	maxUploadSize := scMaxEachPostBytes.Rand()
-	// WithSizeLimit(0) will still allow single bytes to pass, and a lot of
-	// code relies on this behavior. Subtract 1 so that together with
-	// uploadWriter wrapper, exact size limits can be enforced
-	// uploadPipeReader, uploadPipeWriter := pipe.New(pipe.WithSizeLimit(maxUploadSize - 1))
-	uploadPipeReader, uploadPipeWriter := pipe.New(pipe.WithSizeLimit(maxUploadSize - buf.Size))
-	conn.writer = uploadWriter{
-		uploadPipeWriter,
-		maxUploadSize,
-	}
+	uploadPipeReader, uploadPipeWriter := newUploadPipe(maxUploadSize)
+	conn.writer = uploadPipeWriter
 	go func() {
 		var seq int64
 		var lastWrite time.Time
@@ -253,6 +263,12 @@ func (c *Client) DialContext(ctx context.Context) (net.Conn, error) {
 
 func (c *Client) Close() error {
 	return nil
+}
+
+// GetRequestHeader allocates the padding with strings.Repeat.
+func validPadding(base *option.V2RayXHTTPBaseOptions) bool {
+	padding := base.GetNormalizedXPaddingBytes()
+	return padding.From >= 0 && padding.To >= padding.From && padding.To <= http.DefaultMaxHeaderBytes
 }
 
 func decideHTTPVersion(tlsConfig tls.Config) string {
