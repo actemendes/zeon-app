@@ -13,7 +13,7 @@ import (
 // X25519. The latter remains the authentication key for older servers.
 // Reference: hiddify/hiddify-sing-box a26e58b37698, common/tls/h_reality_hello.go.
 // Prepare a fresh preset per connection so uTLS owns both private keys.
-func newRealityClientHello(conn net.Conn, config *utls.Config, id utls.ClientHelloID) (*utls.UConn, error) {
+func newHybridClientHello(conn net.Conn, config *utls.Config, id utls.ClientHelloID) (*utls.UConn, error) {
 	spec, err := utls.UTLSIdToSpec(id)
 	if err != nil {
 		if id.Client != utls.HelloRandomized.Client {

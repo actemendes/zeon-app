@@ -24,7 +24,7 @@ func TestRealityHybridClientHello(t *testing.T) {
 				t.Fatal(err)
 			}
 			cfg := &utls.Config{ServerName: "test.invalid", SessionTicketsDisabled: true, NextProtos: []string{"h2"}}
-			client, err := newRealityClientHello(nil, cfg, id)
+			client, err := newHybridClientHello(nil, cfg, id)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -60,6 +60,30 @@ func TestRealityHybridClientHello(t *testing.T) {
 				t.Fatal("ClientHello changed after authentication")
 			}
 		})
+	}
+}
+
+func TestHelloHybridFirefoxClone(t *testing.T) {
+	cfg, err := NewUTLSClient(context.Background(), nil, "test.invalid", option.OutboundTLSOptions{
+		Enabled: true,
+		ALPN:    []string{"h2"},
+		UTLS:    &option.OutboundUTLSOptions{Enabled: true, Fingerprint: "firefox", HybridKeyShare: true},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	clone := cfg.Clone().(*UTLSClientConfig)
+	if clone.config.InsecureSkipVerify || clone.ServerName() != "test.invalid" {
+		t.Fatal("lost server verification")
+	}
+	client, err := clone.Client(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	hello := client.(*utlsALPNWrapper).HandshakeState.Hello
+	if len(hello.KeyShares) < 2 || hello.KeyShares[0].Group != utls.X25519MLKEM768 ||
+		hello.KeyShares[1].Group != utls.X25519 || !slices.Equal(hello.AlpnProtocols, []string{"h2"}) {
+		t.Fatal("lost hybrid key shares or gRPC ALPN")
 	}
 }
 

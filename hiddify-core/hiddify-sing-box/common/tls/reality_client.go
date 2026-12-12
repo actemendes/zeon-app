@@ -121,7 +121,7 @@ func (e *RealityClientConfig) ClientHandshake(ctx context.Context, conn net.Conn
 	uConfig.InsecureSkipVerify = true
 	uConfig.SessionTicketsDisabled = true
 	uConfig.VerifyPeerCertificate = verifier.VerifyPeerCertificate
-	uConn, err := newRealityClientHello(conn, uConfig, e.uClient.id)
+	uConn, err := newHybridClientHello(conn, uConfig, e.uClient.id)
 	if err != nil {
 		return nil, err
 	}

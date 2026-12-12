@@ -69,12 +69,23 @@ func NewOutbound(ctx context.Context, router adapter.Router, logger log.ContextL
 		dialer:     outboundDialer,
 		serverAddr: options.ServerOptions.Build(),
 	}
+	fragmentHello := options.XrayHello != "" && options.TLS != nil && options.TLS.Enabled && options.TLS.Reality == nil &&
+		options.Transport != nil && (options.Transport.Type == C.V2RayTransportTypeGRPC || options.Transport.Type == C.V2RayTransportTypeWebsocket)
 	if options.TLS != nil {
+		tlsOptions := *options.TLS
+		// Xray's automatic Firefox profile advertises hybrid key shares.
+		// Preserve versioned fingerprints and unrelated transports.
+		if fragmentHello && options.Transport.Type == C.V2RayTransportTypeGRPC &&
+			tlsOptions.UTLS != nil && tlsOptions.UTLS.Fingerprint == "firefox" {
+			preset := *tlsOptions.UTLS
+			preset.HybridKeyShare = true
+			tlsOptions.UTLS = &preset
+		}
 		outbound.tlsConfig, err = tls.NewClientWithOptions(tls.ClientOptions{
 			Context:       ctx,
 			Logger:        logger,
 			ServerAddress: options.Server,
-			Options:       common.PtrValueOrDefault(options.TLS),
+			Options:       tlsOptions,
 			KTLSCompatible: common.PtrValueOrDefault(options.Transport).Type == "" &&
 				!common.PtrValueOrDefault(options.Multiplex).Enabled &&
 				options.Flow == "",
@@ -85,8 +96,7 @@ func NewOutbound(ctx context.Context, router adapter.Router, logger log.ContextL
 		outbound.tlsDialer = tls.NewDialer(outboundDialer, outbound.tlsConfig)
 	}
 	if options.Transport != nil {
-		if options.XrayHello != "" && options.TLS != nil && options.TLS.Enabled && options.TLS.Reality == nil &&
-			(options.Transport.Type == C.V2RayTransportTypeGRPC || options.Transport.Type == C.V2RayTransportTypeWebsocket) {
+		if fragmentHello {
 			size, rest, _ := strings.Cut(options.XrayHello, ",")
 			delay, limit, _ := strings.Cut(rest, ",")
 			hello, err := tf.ParseHello(size, delay, limit)
