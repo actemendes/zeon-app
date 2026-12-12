@@ -7,14 +7,18 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:grpc/grpc.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
+import 'package:path_provider/path_provider.dart';
 import 'package:zeon/bootstrap.dart';
 import 'package:zeon/core/app_info/app_info_provider.dart';
-import 'package:zeon/core/directories/directories_provider.dart';
 import 'package:zeon/core/model/environment.dart';
 import 'package:zeon/core/preferences/general_preferences.dart';
+import 'package:zeon/core/preferences/preferences_provider.dart';
 import 'package:zeon/features/connection/model/connection_status.dart';
 import 'package:zeon/features/connection/notifier/connection_notifier.dart';
+import 'package:zeon/features/profile/data/profile_data_providers.dart';
+import 'package:zeon/features/profile/data/subscription_url_policy.dart';
 import 'package:zeon/features/profile/notifier/active_profile_notifier.dart';
+import 'package:zeon/features/proxy/data/proxy_selection_persistence.dart';
 import 'package:zeon/features/proxy/model/proxy_failure.dart';
 import 'package:zeon/features/proxy/overview/proxies_overview_notifier.dart';
 import 'package:zeon/features/settings/data/config_option_repository.dart';
@@ -27,7 +31,7 @@ import 'package:zeon/zeoncore/vpn_session_snapshot.dart';
 import 'package:zeon/zeoncore/zeon_core_service.dart';
 import 'package:zeon/zeoncore/zeon_core_service_provider.dart';
 
-import 'runtime_core_snapshot.dart' show resolveRuntimeLeaf, retryWhileTransient, safeId;
+import 'runtime_core_snapshot.dart' show resolveRuntimeLeaf, retryWhileTransient, safeId, trimNativeTag;
 import 'runtime_p03_r17_validation.dart';
 
 const _sourceSha = String.fromEnvironment('zeon_source_sha');
@@ -74,7 +78,7 @@ class _AndroidRuntimeHarness {
 
   ConnectionNotifier get notifier => container.read(connectionNotifierProvider.notifier);
 
-  Future<void> initialize() async {
+  Future<void> initialize({required bool importing}) async {
     if (!Platform.isAndroid || !_runtimeGuard || _buildType != 'android-runtime-validation') {
       throw StateError('Dedicated Android runtime build is required');
     }
@@ -83,7 +87,7 @@ class _AndroidRuntimeHarness {
     }
     await container.read(connectionNotifierProvider.future).timeout(const Duration(minutes: 4));
     await container.read(Preferences.introCompleted.notifier).update(true);
-    if (container.read(activeProfileProvider).valueOrNull == null) {
+    if (!importing && container.read(activeProfileProvider).valueOrNull == null) {
       throw StateError('Authorized Android profile fixture is missing');
     }
     await container.read(ConfigOptions.serviceMode.notifier).update(ServiceMode.tun);
@@ -108,7 +112,9 @@ class _AndroidRuntimeHarness {
         unawaited(
           Future<void>(() async {
             await notifier.reconnect(await container.read(activeProfileProvider.future));
-          }).catchError((Object error) => _event('auto_exclusions_config_reconnect_failed', {'error_type': '${error.runtimeType}'})),
+          }).catchError(
+            (Object error) => _event('auto_exclusions_config_reconnect_failed', {'error_type': '${error.runtimeType}'}),
+          ),
         );
       }
     });
@@ -131,6 +137,165 @@ class _AndroidRuntimeHarness {
       ]);
       _event('auto_exclusions_preferences_restored');
     }
+  }
+
+  Future<void> runSubscription(String url, Directory directory) async {
+    final repository = await container.read(profileRepositoryProvider.future);
+    final source = container.read(profileDataSourceProvider);
+    final previous = await source.getActiveProfile();
+    if (await source.getByUrl(url) != null) {
+      throw StateError('Subscription scenario requires a fresh fixture');
+    }
+    final blockAds = container.read(ConfigOptions.blockAds);
+    final preferences = await container.read(sharedPreferencesProvider.future);
+    final saved = {
+      for (final key in [pendingProxySelectionPreferenceKey, proxyGroupSnapshotPreferenceKey])
+        key: preferences.getString(key),
+    };
+    final ready = File('${directory.path}/android-runtime-ready.txt');
+    String? importedId;
+    try {
+      _event('subscription_import_started');
+      await container.read(ConfigOptions.blockAds.notifier).update(true);
+      (await repository.upsertRemote(url).run()).getOrElse((failure) => throw failure);
+      final imported = await source.getByUrl(url);
+      if (imported == null || imported.url != url) throw StateError('Missing imported profile');
+      importedId = imported.id;
+      (await repository.setAsActive(imported.id).run()).getOrElse((failure) => throw failure);
+      await _until(
+        () => container.read(activeProfileProvider).valueOrNull?.id == imported.id,
+        'active subscription',
+        const Duration(seconds: 10),
+      );
+      _event('subscription_import_verified');
+      await _connectAndVerify('subscription');
+      final group = await _selectorGroup();
+      final stable = await _probeSubscription(group.tag);
+      if (stable.length < 2) throw StateError('Two stable leaves required');
+      var passed = 0;
+      for (final tag in stable.take(5)) {
+        final id = await safeId(tag);
+        var stage = 'selection';
+        try {
+          await _selectorGroup();
+          await container.read(proxiesOverviewNotifierProvider.notifier).changeProxy(group.tag, tag);
+          stage = 'native';
+          await _verifyNativeManual(group.tag, tag);
+          await _until(
+            () => core.authoritativeSessionSnapshot?.provesConnected == true,
+            'manual selector ready',
+            const Duration(seconds: 10),
+          );
+          stage = 'traffic';
+          await _verifyTraffic('subscription-$id', expectedVpn: true, fresh: true);
+          stage = 'confirmation';
+          await _verifyNativeManual(group.tag, tag);
+          if (container.read(activeProfileProvider).valueOrNull?.id != imported.id ||
+              core.authoritativeSessionSnapshot?.provesConnected != true) {
+            throw StateError('Subscription runtime changed during traffic');
+          }
+        } catch (error) {
+          _event('manual_leaf_failed', {'id': id, 'stage': stage, 'error_type': error.runtimeType.toString()});
+          continue;
+        }
+        _event('manual_leaf_verified', {'id': id});
+        if (++passed == 1) {
+          // Allow a second Android UID to independently check the live VPN.
+          await ready.writeAsString('ready', flush: true);
+          await Future<void>.delayed(const Duration(seconds: 30));
+          await ready.delete();
+        }
+        if (passed == 2) break;
+      }
+      if (passed < 2) throw StateError('Insufficient verified manual leaves');
+      final dns = <String, int>{};
+      for (final host in ['adfox.ru', 'tpc.googlesyndication.com', 'www.youtube.com']) {
+        try {
+          dns[host] = await _dnsResponse(host);
+        } on TimeoutException {
+          dns[host] = -1;
+        }
+      }
+      _event('subscription_dns', dns);
+      if (dns['adfox.ru'] != 5 || dns['tpc.googlesyndication.com'] != 5 || dns['www.youtube.com'] != 0) {
+        throw StateError('Expected DNS REFUSED for ads and an answer for YouTube');
+      }
+    } finally {
+      try {
+        await _ensureStopped('subscription');
+      } finally {
+        if (await ready.exists()) await ready.delete();
+        if (importedId != null) {
+          (await repository.deleteById(importedId, true).run()).getOrElse((failure) => throw failure);
+          if (previous != null) {
+            (await repository.setAsActive(previous.id).run()).getOrElse((failure) => throw failure);
+          }
+        }
+        await container.read(ConfigOptions.blockAds.notifier).update(blockAds);
+        for (final entry in saved.entries) {
+          final value = entry.value;
+          if (value == null) {
+            await preferences.remove(entry.key);
+          } else {
+            await preferences.setString(entry.key, value);
+          }
+        }
+        _event('subscription_cleanup_complete');
+      }
+    }
+  }
+
+  Future<List<String>> _probeSubscription(String groupTag) async {
+    // Keep the native order. The UI sorts by delay and may move a server between rounds.
+    final client = core.core.backgroundCommandClient;
+    final groups = await client.outboundsInfo(Empty()).first.timeout(const Duration(seconds: 8));
+    final tags = groups.items
+        .firstWhere((group) => group.tag == groupTag)
+        .items
+        .where(
+          (item) =>
+              item.isVisible &&
+              !item.isGroup &&
+              !const {'selector', 'urltest', 'direct', 'block', 'dns', 'balancer', 'custom'}.contains(item.type),
+        )
+        .map((item) => item.tag)
+        .toSet()
+        .toList();
+    _event('subscription_pool', {'available': tags.length});
+    final successes = List.filled(tags.length, 0);
+    for (var round = 1; round <= 3; round++) {
+      var next = 0;
+      Future<void> worker() async {
+        while (next < tags.length) {
+          final index = next++;
+          final tag = tags[index];
+          final reply = await client.urlTest(
+            UrlTestRequest(tag: 'zeon-android-validation-204:$tag'),
+            options: CallOptions(timeout: const Duration(seconds: 12)),
+          );
+          if (reply.code != ResponseCode.OK) throw StateError('Validation probe unavailable');
+          final measurement = jsonDecode(reply.message) as Map<String, dynamic>;
+          final status = measurement['status'] as int;
+          final elapsed = measurement['elapsed_ms'] as int;
+          if (status == 204 && elapsed <= 8000) successes[index]++;
+          traffic.add({
+            'label': 'subscription-204',
+            'round': round,
+            'index': index + 1,
+            'id': await safeId(tag),
+            'http_status': status,
+            'elapsed_ms': elapsed,
+          });
+        }
+      }
+
+      await Future.wait(List.generate(8, (_) => worker()));
+      _event('subscription_round', {'round': round, 'stable': successes.where((n) => n == round).length});
+    }
+    return [
+      for (var i = 0; i < tags.length; i++)
+        if (successes[i] == 3) tags[i],
+    ];
   }
 
   Future<void> _runAutoExclusions() async {
@@ -321,7 +486,10 @@ class _AndroidRuntimeHarness {
     );
     if (group.selected != selectedTag) throw StateError('Requested manual selection was not applied');
     final system = await core.core.backgroundCommandClient.getSystemInfo(Empty()).timeout(const Duration(seconds: 8));
-    if (system.currentOutbound != selectedTag) throw StateError('Manual selection differs from native runtime');
+    // The selector above carries the exact key. SystemInfo only exposes its trimmed display name.
+    if (system.currentOutbound != trimNativeTag(selectedTag)) {
+      throw StateError('Manual selection differs from native runtime');
+    }
   }
 
   Future<void> _verifyNativeSelector(String groupTag, String selectedTag) async {
@@ -457,19 +625,36 @@ class _AndroidRuntimeHarness {
     _event('stopped', {'label': label, ..._state()});
   }
 
-  Future<void> _verifyTraffic(String label, {required bool expectedVpn}) async {
+  Future<void> _verifyTraffic(String label, {required bool expectedVpn, bool fresh = false}) async {
     final snapshot = core.authoritativeSessionSnapshot;
     if (expectedVpn != (snapshot?.provesConnected == true)) {
       throw StateError('VPN ownership mismatch before $label traffic');
     }
     for (final raw in _trafficTargets) {
-      final uri = Uri.parse(raw);
+      var uri = Uri.parse(raw);
+      if (fresh) {
+        uri = uri.replace(queryParameters: {...uri.queryParameters, 'run': '${DateTime.now().microsecondsSinceEpoch}'});
+      }
       final client = HttpClient()..connectionTimeout = const Duration(seconds: 10);
       final stopwatch = Stopwatch()..start();
       try {
         final request = await client.getUrl(uri).timeout(const Duration(seconds: 15));
+        if (fresh) request.followRedirects = false;
         final response = await request.close().timeout(const Duration(seconds: 15));
-        await response.drain<void>().timeout(const Duration(seconds: 15));
+        if (fresh) {
+          final body = await response
+              .fold<List<int>>(<int>[], (bytes, chunk) {
+                if (bytes.length + chunk.length > 8192) throw StateError('Unexpected HTTPS body size');
+                return bytes..addAll(chunk);
+              })
+              .timeout(const Duration(seconds: 15));
+          final matches = uri.host == 'speed.cloudflare.com'
+              ? body.length == 4096
+              : utf8.decode(body).contains('Success');
+          if (response.statusCode != 200 || !matches) throw StateError('Unexpected HTTPS response');
+        } else {
+          await response.drain<void>().timeout(const Duration(seconds: 15));
+        }
         if (response.statusCode < 200 || response.statusCode >= 400) {
           throw StateError('HTTPS status ${response.statusCode}');
         }
@@ -517,6 +702,35 @@ class _AndroidRuntimeHarness {
   }
 }
 
+// Query the Android TUN DNS directly. A timeout or SERVFAIL is not an ad block.
+Future<int> _dnsResponse(String host) async {
+  final socket = await RawDatagramSocket.bind(InternetAddress.anyIPv4, 0);
+  try {
+    final server = InternetAddress('172.19.0.2'); // First TUN IPv4 address + 1 in libbox.
+    final id = DateTime.now().microsecondsSinceEpoch & 0xffff;
+    final query = [
+      id >> 8, id & 255, 1, 0, 0, 1, 0, 0, 0, 0, 0, 0,
+      for (final label in host.split('.')) ...[label.length, ...ascii.encode(label)],
+      0, 0, 1, 0, 1, // A, IN
+    ];
+    socket.send(query, server, 53);
+    final packet = await socket
+        .where((event) => event == RawSocketEvent.read)
+        .map((_) => socket.receive())
+        .firstWhere((packet) => packet != null && packet.address == server && packet.port == 53)
+        .timeout(const Duration(seconds: 8));
+    final bytes = packet!.data;
+    if (bytes.length < 12 || bytes[0] != query[0] || bytes[1] != query[1] || (bytes[2] & 0x80) == 0) {
+      throw StateError('Invalid DNS probe response');
+    }
+    final code = bytes[3] & 15;
+    if (code == 0 && bytes[6] == 0 && bytes[7] == 0) throw StateError('Empty DNS answer');
+    return code;
+  } finally {
+    socket.close();
+  }
+}
+
 String? _autoExclusionCountry(OutboundInfo item) {
   for (final value in [item.tag, item.tagDisplay]) {
     final runes = value.runes.toList(growable: false);
@@ -554,32 +768,51 @@ Future<void> main() async {
     'started_utc': started.toIso8601String(),
   };
   try {
-    container = await bootstrapAndroidRuntimeHarness(Environment.prod).timeout(const Duration(minutes: 4));
-    final directories = await container.read(appDirectoriesProvider.future);
-    resultFile = File('${directories.baseDir.path}${Platform.pathSeparator}android-runtime-result.json');
-    final scenarioFile = File('${directories.baseDir.path}${Platform.pathSeparator}android-runtime-scenario.txt');
+    if (!Platform.isAndroid || !_runtimeGuard) throw StateError('Dedicated Android runtime build is required');
+    final directory = await getApplicationSupportDirectory();
+    resultFile = File('${directory.path}/android-runtime-result.json');
+    final scenarioFile = File('${directory.path}/android-runtime-scenario.txt');
     final scenario = await scenarioFile.exists() ? (await scenarioFile.readAsString()).trim() : 'legacy';
-    if (!const {'legacy', 'auto-exclusions'}.contains(scenario)) {
+    if (!const {'legacy', 'auto-exclusions', 'subscription'}.contains(scenario)) {
       throw StateError('Unsupported Android runtime scenario');
     }
     result['scenario'] = scenario;
+    String? subscription;
+    if (scenario == 'subscription') {
+      // Supplied only via run-as stdin, never a build flag, command argument or public file.
+      final fixture = File('${directory.path}/android-runtime-subscription.txt');
+      try {
+        subscription = canonicalizeZeonProfileUrl(await fixture.readAsString());
+      } finally {
+        if (await fixture.exists()) await fixture.delete();
+      }
+      final uri = Uri.tryParse(subscription);
+      if (uri == null || uri.scheme != 'https' || uri.host.isEmpty) throw StateError('Invalid subscription fixture');
+    }
+    container = await bootstrapAndroidRuntimeHarness(Environment.prod).timeout(const Duration(minutes: 4));
     final appInfo = await container.read(appInfoProvider.future);
     final harness = _AndroidRuntimeHarness(container);
-    await harness.initialize();
-    await harness.run(scenario);
     result.addAll({
-      'verdict': 'PASS',
       'version': appInfo.version,
       'build_number': appInfo.buildNumber,
       'events': harness.events,
       'traffic': harness.traffic,
     });
+    await harness.initialize(importing: subscription != null);
+    if (subscription == null) {
+      await harness.run(scenario);
+    } else {
+      await harness.runSubscription(subscription, directory);
+    }
+    result['verdict'] = 'PASS';
   } catch (error, stackTrace) {
     result.addAll({
       'verdict': 'FAIL',
       'error_type': error.runtimeType.toString(),
-      'error': error.toString(),
-      'stack': stackTrace.toString().split('\n').take(12).toList(),
+      if (result['scenario'] != 'subscription') ...{
+        'error': error.toString(),
+        'stack': stackTrace.toString().split('\n').take(12).toList(),
+      },
     });
     if (container != null) {
       try {
