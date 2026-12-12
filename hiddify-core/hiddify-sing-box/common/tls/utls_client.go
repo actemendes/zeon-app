@@ -159,7 +159,16 @@ func NewUTLSClient(ctx context.Context, logger logger.ContextLogger, serverAddre
 	if !options.DisableSNI {
 		tlsConfig.ServerName = serverName
 	}
-	if options.Insecure {
+	if options.PinnedPeerCertSHA256 != nil {
+		verify, err := peerCertificateVerifier(options, serverName, tlsConfig.Time)
+		if err != nil {
+			return nil, err
+		}
+		tlsConfig.VerifyConnection = func(state utls.ConnectionState) error {
+			return verify(state.PeerCertificates)
+		}
+		tlsConfig.InsecureSkipVerify = true
+	} else if options.Insecure {
 		tlsConfig.InsecureSkipVerify = options.Insecure
 	} else if options.DisableSNI {
 		if options.Reality != nil && options.Reality.Enabled {

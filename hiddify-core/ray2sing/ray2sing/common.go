@@ -251,6 +251,7 @@ func getTransportOptions(decoded map[string]string) (*option.V2RayTransportOptio
 		transportOptions.Type = C.V2RayTransportTypeGRPC
 		transportOptions.GRPCOptions = option.V2RayGRPCOptions{
 			ServiceName:         path,
+			Authority:           decoded["authority"],
 			IdleTimeout:         badoption.Duration(15 * time.Second),
 			PingTimeout:         badoption.Duration(15 * time.Second),
 			PermitWithoutStream: false,

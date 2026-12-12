@@ -10,6 +10,7 @@ import (
 	"net/http/httptrace"
 	"sync"
 
+	"github.com/sagernet/sing-box/common/xray/buf"
 	"github.com/sagernet/sing-box/common/xray/signal/done"
 	"github.com/sagernet/sing-box/option"
 )
@@ -18,11 +19,9 @@ import (
 type DialerClient interface {
 	IsClosed() bool
 
-	// ctx, url, body, uploadOnly
-	OpenStream(context.Context, string, io.Reader, bool) (io.ReadCloser, net.Addr, net.Addr, error)
+	OpenStream(ctx context.Context, url, session string, body io.Reader, uploadOnly bool) (io.ReadCloser, net.Addr, net.Addr, error)
 
-	// ctx, url, body, contentLength
-	PostPacket(context.Context, string, io.Reader, int64) error
+	PostPacket(ctx context.Context, url, session, seq string, packet buf.MultiBuffer) error
 }
 
 // implements xhttp.DialerClient in terms of direct network connections
@@ -40,7 +39,7 @@ func (c *DefaultDialerClient) IsClosed() bool {
 	return c.closed
 }
 
-func (c *DefaultDialerClient) OpenStream(ctx context.Context, url string, body io.Reader, uploadOnly bool) (wrc io.ReadCloser, remoteAddr, localAddr net.Addr, err error) {
+func (c *DefaultDialerClient) OpenStream(ctx context.Context, url, session string, body io.Reader, uploadOnly bool) (wrc io.ReadCloser, remoteAddr, localAddr net.Addr, err error) {
 	// this is done when the TCP/UDP connection to the server was established,
 	// and we can unblock the Dial function and print correct net addresses in
 	// logs
@@ -60,7 +59,10 @@ func (c *DefaultDialerClient) OpenStream(ctx context.Context, url string, body i
 	if err != nil {
 		return nil, nil, nil, err
 	}
-	req.Header = c.options.GetRequestHeader(url)
+	req.Header = c.options.GetRequestHeader()
+	if err := applyMetadata(req, c.options, session, ""); err != nil {
+		return nil, nil, nil, err
+	}
 	if method == "POST" && !c.options.NoGRPCHeader {
 		req.Header.Set("Content-Type", "application/grpc")
 	}
@@ -90,13 +92,11 @@ func (c *DefaultDialerClient) OpenStream(ctx context.Context, url string, body i
 	return
 }
 
-func (c *DefaultDialerClient) PostPacket(ctx context.Context, url string, body io.Reader, contentLength int64) error {
-	req, err := http.NewRequestWithContext(context.WithoutCancel(ctx), "POST", url, body)
+func (c *DefaultDialerClient) PostPacket(ctx context.Context, url, session, seq string, packet buf.MultiBuffer) error {
+	req, err := packetRequest(context.WithoutCancel(ctx), c.options, url, session, seq, packet)
 	if err != nil {
 		return err
 	}
-	req.ContentLength = contentLength
-	req.Header = c.options.GetRequestHeader(url)
 	if c.httpVersion != "1.1" {
 		resp, err := c.client.Do(req)
 		if err != nil {
@@ -104,7 +104,10 @@ func (c *DefaultDialerClient) PostPacket(ctx context.Context, url string, body i
 			return err
 		}
 		io.Copy(io.Discard, resp.Body)
-		defer resp.Body.Close()
+		resp.Body.Close()
+		if resp.StatusCode != http.StatusOK {
+			return fmt.Errorf("XHTTP upload status %d", resp.StatusCode)
+		}
 	} else {
 		// stringify the entire HTTP/1.1 request so it can be
 		// safely retried. if instead req.Write is called multiple

@@ -17,6 +17,9 @@ func VlessSingbox(vlessURL string) (*T.Outbound, error) {
 	}
 
 	tlsOptions := getTLSOptions(decoded)
+	if err := applyPeerCertPin(u, tlsOptions.TLS); err != nil {
+		return nil, err
+	}
 
 	packetEncoding := decoded["packetencoding"]
 	if packetEncoding == "" {

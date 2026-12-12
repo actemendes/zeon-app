@@ -12,24 +12,35 @@ import (
 )
 
 type TLSTransportCredentials struct {
-	config tls.Config
+	config     tls.Config
+	dialTarget string // original target when the HTTP/2 :authority is overridden
 }
 
 func NewTLSTransportCredentials(config tls.Config) credentials.TransportCredentials {
-	return &TLSTransportCredentials{config}
+	return &TLSTransportCredentials{config: config}
 }
 
 func (c *TLSTransportCredentials) Info() credentials.ProtocolInfo {
+	// grpc-go treats ProtocolInfo.ServerName as a channel authority and
+	// rejects a conflicting WithAuthority. TLS uses the actual config below.
+	serverName := c.config.ServerName()
+	if c.dialTarget != "" {
+		serverName = ""
+	}
 	return credentials.ProtocolInfo{
 		SecurityProtocol: "tls",
 		SecurityVersion:  "1.2",
-		ServerName:       c.config.ServerName(),
+		ServerName:       serverName,
 	}
 }
 
 func (c *TLSTransportCredentials) ClientHandshake(ctx context.Context, authority string, rawConn net.Conn) (net.Conn, credentials.AuthInfo, error) {
 	cfg := c.config.Clone()
 	if cfg.ServerName() == "" {
+		// A routing authority must never change the certificate identity.
+		if c.dialTarget != "" {
+			authority = c.dialTarget
+		}
 		serverName, _, err := net.SplitHostPort(authority)
 		if err != nil {
 			serverName = authority
@@ -77,7 +88,7 @@ func (c *TLSTransportCredentials) ServerHandshake(rawConn net.Conn) (net.Conn, c
 }
 
 func (c *TLSTransportCredentials) Clone() credentials.TransportCredentials {
-	return NewTLSTransportCredentials(c.config)
+	return &TLSTransportCredentials{config: c.config, dialTarget: c.dialTarget}
 }
 
 func (c *TLSTransportCredentials) OverrideServerName(serverNameOverride string) error {

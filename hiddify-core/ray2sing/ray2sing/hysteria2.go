@@ -61,5 +61,8 @@ func Hysteria2Singbox(hysteria2Url string) (*T.Outbound, error) {
 		},
 	}
 
+	if err := applyPeerCertPin(u, result.Options.(*T.Hysteria2OutboundOptions).TLS); err != nil {
+		return nil, err
+	}
 	return &result, nil
 }

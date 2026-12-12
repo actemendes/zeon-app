@@ -1,6 +1,7 @@
 package ray2sing
 
 import (
+	"errors"
 	"net/url"
 	"regexp"
 	"strings"
@@ -10,13 +11,14 @@ import (
 
 // HysteriaURLData holds the parsed data from a Hysteria URL.
 type UrlSchema struct {
-	Scheme   string
-	Username string
-	Password string
-	Hostname string
-	Port     uint16
-	Name     string
-	Params   map[string]string
+	Scheme      string
+	Username    string
+	Password    string
+	Hostname    string
+	Port        uint16
+	Name        string
+	Params      map[string]string
+	peerCertPin *string
 }
 
 func (u UrlSchema) GetServerOption() T.ServerOptions {
@@ -61,11 +63,39 @@ func ParseUrl(inputURL string, defaultPort uint16) (*UrlSchema, error) {
 		}
 	}
 
-	for key, values := range parsedURL.Query() {
-		data.Params[strings.ReplaceAll(strings.ToLower(key), "_", "")] = strings.Join(values, ",")
+	query, queryErr := url.ParseQuery(parsedURL.RawQuery)
+	supportsPin := data.Scheme == "vless" || data.Scheme == "svless" || data.Scheme == "hy2" || data.Scheme == "hysteria2"
+	if supportsPin && queryErr != nil {
+		// URL.Query silently drops malformed values, including pin parameters.
+		return nil, errors.New("malformed proxy URI query")
+	}
+	for key, values := range query {
+		key = strings.ReplaceAll(strings.ToLower(key), "_", "")
+		if supportsPin && (strings.HasPrefix(key, "pinnedpeer") || key == "pinsha256") {
+			if (key != "pinnedpeercertsha256" && key != "pinsha256") || len(values) != 1 || data.peerCertPin != nil {
+				return nil, errors.New("unsupported or duplicate certificate pin")
+			}
+			if _, err := T.ParsePeerCertSHA256(values[0]); err != nil {
+				return nil, err
+			}
+			data.peerCertPin = &values[0]
+		}
+		data.Params[key] = strings.Join(values, ",")
 	}
 
 	return data, nil
+}
+
+func applyPeerCertPin(u *UrlSchema, tls *T.OutboundTLSOptions) error {
+	if u.peerCertPin == nil {
+		return nil
+	}
+	if tls == nil || !tls.Enabled || tls.Reality != nil {
+		return errors.New("certificate pin requires TLS")
+	}
+	tls.Insecure = false
+	tls.PinnedPeerCertSHA256 = u.peerCertPin
+	return nil
 }
 
 func getPassword(u *url.URL) string {

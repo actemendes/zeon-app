@@ -38,7 +38,9 @@ type Client struct {
 
 func NewClient(ctx context.Context, dialer N.Dialer, serverAddr M.Socksaddr, options option.V2RayGRPCOptions, tlsConfig tls.Config) adapter.V2RayClientTransport {
 	var host string
-	if tlsConfig != nil && tlsConfig.ServerName() != "" {
+	if options.Authority != "" {
+		host = options.Authority
+	} else if tlsConfig != nil && tlsConfig.ServerName() != "" {
 		host = M.ParseSocksaddrHostPort(tlsConfig.ServerName(), serverAddr.Port).String()
 	} else {
 		host = serverAddr.String()

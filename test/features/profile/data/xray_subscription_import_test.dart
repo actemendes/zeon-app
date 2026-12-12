@@ -142,7 +142,7 @@ void main() {
             'settings': {'address': 'v6.example', 'password': 'a:b@c', 'port': 8443},
             'streamSettings': {
               'network': 'grpc',
-              'grpcSettings': {'serviceName': 'fixture'},
+              'grpcSettings': {'serviceName': 'fixture', 'authority': 'edge.example:8443'},
             },
           },
         ],
@@ -151,6 +151,49 @@ void main() {
     final result = ProfileParser.normalizeContentForCoreImport(jsonEncode(data)).split('\n').map(Uri.parse).toList();
     expect(result.map((u) => Uri.decodeComponent(u.userInfo)), ['first', 'second', 'a:b@c']);
     expect(result.last.queryParameters['serviceName'], 'fixture');
+    expect(result.last.queryParameters['authority'], 'edge.example:8443');
+  });
+
+  test('whole-certificate pins survive Xray TLS import without an insecure fallback', () {
+    final compact = List.filled(32, 'af').join();
+    final separated = List.filled(32, 'A0').join(':');
+    Map<String, dynamic> stream(Object? pin) => {
+      'security': 'tls',
+      'tlsSettings': {'allowInsecure': true, 'pinnedPeerCertSha256': pin},
+    };
+    final result = ProfileParser.normalizeContentForCoreImport(
+      jsonEncode([
+        {...proxy('first'), 'streamSettings': stream(compact)},
+        {
+          'protocol': 'hysteria',
+          'settings': {'address': 'node.example', 'port': 443, 'version': 2},
+          'streamSettings': {
+            ...stream(separated),
+            'hysteriaSettings': {'auth': 'demo'},
+          },
+        },
+        for (final pin in [
+          null,
+          '',
+          'AA',
+          '$compact:',
+          separated.replaceFirst(':', '-'),
+          [compact],
+        ])
+          {...proxy('invalid'), 'streamSettings': stream(pin)},
+        {...proxy('other'), 'protocol': 'vmess', 'streamSettings': stream(compact)},
+        {
+          ...proxy('plaintext'),
+          'streamSettings': {...stream(compact), 'security': 'none'},
+        },
+      ]),
+    );
+    final links = result.split('\n').map(Uri.parse).toList();
+    expect(links.map((link) => link.scheme), ['vless', 'hy2']);
+    expect(links.first.queryParameters['pinnedPeerCertSha256'], compact);
+    expect(links.last.queryParameters['pinSHA256'], separated);
+    expect(links.first.queryParameters.containsKey('allowInsecure'), isFalse);
+    expect(links.last.queryParameters.containsKey('insecure'), isFalse);
   });
 
   test('malformed or unsupported Xray trust settings cannot affect a valid sibling', () {

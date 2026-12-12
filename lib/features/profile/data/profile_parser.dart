@@ -572,10 +572,9 @@ class ProfileParser {
     return RegExp('^[a-zA-Z][a-zA-Z0-9+.-]*://').hasMatch(line);
   }
 
-  // The URI bridge cannot represent custom trust anchors, certificate pins or
-  // extra signature checks. Dropping them could turn a pinned connection with
-  // allowInsecure into one with no authentication at all.
-  static bool _supportedXraySecurity(dynamic value, {bool download = false}) {
+  // Never discard unsupported trust settings. Only VLESS TLS and Hysteria2
+  // can carry a single whole-certificate SHA-256 pin through the URI bridge.
+  static bool _supportedXraySecurity(dynamic value, {bool download = false, bool allowCertPin = false}) {
     if (value == null) return true;
     final stream = _asMap(value);
     if (stream == null) return false;
@@ -593,9 +592,20 @@ class ProfileParser {
       for (final entry in settings.entries) {
         final key = entry.key.toLowerCase().replaceAll('_', '');
         final data = entry.value;
+        if (key.startsWith('pinnedpeer') || key == 'pinsha256') {
+          if (!allowCertPin ||
+              download ||
+              security != 'tls' ||
+              !identical(settings, tls) ||
+              entry.key != 'pinnedPeerCertSha256' ||
+              data is! String ||
+              !RegExp(r'^(?:[0-9a-fA-F]{64}|[0-9a-fA-F]{2}(?::[0-9a-fA-F]{2}){31})$').hasMatch(data)) {
+            return false;
+          }
+          continue;
+        }
         if (data == null || data == '' || (data is List && data.isEmpty)) continue;
-        if (key.startsWith('pinnedpeer') ||
-            key.startsWith('certificate') ||
+        if (key.startsWith('certificate') ||
             key.startsWith('verifypeercert') ||
             key == 'servernametoverify' ||
             key == 'mldsa65verify') {
@@ -633,7 +643,12 @@ class ProfileParser {
     final protocol = _stringValue(outbound["protocol"])?.toLowerCase();
     final settings = _asMap(outbound["settings"]);
     if (protocol == null || settings == null) return;
-    if (!_supportedXraySecurity(outbound["streamSettings"])) return;
+    final supportsPin =
+        protocol == 'vless' ||
+        protocol == 'hysteria2' ||
+        protocol == 'hy2' ||
+        (protocol == 'hysteria' && _intValue(settings['version']) == 2);
+    if (!_supportedXraySecurity(outbound["streamSettings"], allowCertPin: supportsPin)) return;
     final stream = _asMap(outbound["streamSettings"]);
     final sockopt = _asMap(stream?["sockopt"]);
     // Flattening a chain would send traffic to a different first hop.
@@ -752,6 +767,7 @@ class ProfileParser {
     final hysteria = _asMap(stream?["hysteriaSettings"]);
 
     final auth = _stringValue(hysteria?["auth"]);
+    final pin = tls?["pinnedPeerCertSha256"] as String?;
     final insecure = _boolValue(tls?["allowInsecure"]);
     final sni = _stringValue(tls?["serverName"]);
     final version = _intValue(settings?["version"]);
@@ -765,7 +781,7 @@ class ProfileParser {
         port: port,
         queryParameters: <String, String>{
           if (sni != null && sni.isNotEmpty) "sni": sni,
-          if (insecure == true) "insecure": "1",
+          if (pin != null) "pinSHA256": pin else if (insecure == true) "insecure": "1",
         },
         fragment: remarks,
       );
@@ -812,7 +828,10 @@ class ProfileParser {
     if (fp != null && fp.isNotEmpty) params["fp"] = fp;
 
     final allowInsecure = _boolValue(tlsSettings?["allowInsecure"]);
-    if (allowInsecure == true) {
+    final pin = tlsSettings?["pinnedPeerCertSha256"] as String?;
+    if (pin != null) {
+      params["pinnedPeerCertSha256"] = pin;
+    } else if (allowInsecure == true) {
       params["allowInsecure"] = "1";
     }
 
@@ -840,6 +859,8 @@ class ProfileParser {
     if (wsPath != null && wsPath.isNotEmpty) params["path"] = wsPath;
 
     final grpcSettings = _asMap(stream["grpcSettings"]);
+    final authority = _stringValue(grpcSettings?["authority"]);
+    if (authority != null && authority.isNotEmpty) params["authority"] = authority;
     final serviceName = _stringValue(grpcSettings?["serviceName"]);
     if (serviceName != null && serviceName.isNotEmpty) {
       params["serviceName"] = serviceName;
@@ -861,6 +882,19 @@ class ProfileParser {
         for (final key in [
           "headers",
           "xPaddingBytes",
+          "xPaddingObfsMode",
+          "xPaddingKey",
+          "xPaddingHeader",
+          "xPaddingPlacement",
+          "xPaddingMethod",
+          "sessionIDPlacement",
+          "sessionIDKey",
+          "seqPlacement",
+          "seqKey",
+          "uplinkHTTPMethod",
+          "uplinkDataPlacement",
+          "uplinkDataKey",
+          "uplinkChunkSize",
           "noGRPCHeader",
           "noSSEHeader",
           "scMaxEachPostBytes",

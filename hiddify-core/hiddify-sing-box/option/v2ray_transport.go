@@ -2,7 +2,6 @@ package option
 
 import (
 	"net/http"
-	"net/url"
 	"strings"
 
 	Xbadoption "github.com/sagernet/sing-box/common/xray/json/badoption"
@@ -99,6 +98,7 @@ type V2RayQUICOptions struct{}
 
 type V2RayGRPCOptions struct {
 	ServiceName         string             `json:"service_name,omitempty"`
+	Authority           string             `json:"authority,omitempty"`
 	IdleTimeout         badoption.Duration `json:"idle_timeout,omitempty"`
 	PingTimeout         badoption.Duration `json:"ping_timeout,omitempty"`
 	PermitWithoutStream bool               `json:"permit_without_stream,omitempty"`
@@ -112,6 +112,19 @@ type V2RayHTTPUpgradeOptions struct {
 }
 
 type V2RayXHTTPBaseOptions struct {
+	SessionIDPlacement   string                 `json:"sessionIDPlacement,omitempty"`
+	SessionIDKey         string                 `json:"sessionIDKey,omitempty"`
+	SeqPlacement         string                 `json:"seqPlacement,omitempty"`
+	SeqKey               string                 `json:"seqKey,omitempty"`
+	UplinkHTTPMethod     string                 `json:"uplinkHTTPMethod,omitempty"`
+	UplinkDataPlacement  string                 `json:"uplinkDataPlacement,omitempty"`
+	UplinkDataKey        string                 `json:"uplinkDataKey,omitempty"`
+	UplinkChunkSize      *Xbadoption.Range      `json:"uplinkChunkSize,omitempty"`
+	XPaddingObfsMode     bool                   `json:"xPaddingObfsMode,omitempty"`
+	XPaddingKey          string                 `json:"xPaddingKey,omitempty"`
+	XPaddingHeader       string                 `json:"xPaddingHeader,omitempty"`
+	XPaddingPlacement    string                 `json:"xPaddingPlacement,omitempty"`
+	XPaddingMethod       string                 `json:"xPaddingMethod,omitempty"`
 	Host                 string                 `json:"host,omitempty"`
 	Path                 string                 `json:"path,omitempty"`
 	Headers              map[string]string      `json:"headers,omitempty"`
@@ -160,7 +173,7 @@ func (c *V2RayXHTTPBaseOptions) GetNormalizedQuery() string {
 	return query
 }
 
-func (c *V2RayXHTTPBaseOptions) GetRequestHeader(rawURL string) http.Header {
+func (c *V2RayXHTTPBaseOptions) GetRequestHeader() http.Header {
 	header := http.Header{}
 	for k, v := range c.Headers {
 		header.Add(k, v)
@@ -169,14 +182,6 @@ func (c *V2RayXHTTPBaseOptions) GetRequestHeader(rawURL string) http.Header {
 		header.Set("User-Agent", C.DefaultBrowserAgent) //H
 	}
 
-	u, _ := url.Parse(rawURL)
-	// https://www.rfc-editor.org/rfc/rfc7541.html#appendix-B
-	// h2's HPACK Header Compression feature employs a huffman encoding using a static table.
-	// 'X' is assigned an 8 bit code, so HPACK compression won't change actual padding length on the wire.
-	// https://www.rfc-editor.org/rfc/rfc9204.html#section-4.1.2-2
-	// h3's similar QPACK feature uses the same huffman table.
-	u.RawQuery = "x_padding=" + strings.Repeat("X", int(c.GetNormalizedXPaddingBytes().Rand()))
-	header.Set("Referer", u.String())
 	return header
 }
 
