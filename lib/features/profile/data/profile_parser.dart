@@ -366,14 +366,15 @@ class ProfileParser {
     return headers;
   }
 
-  static String _normalizeContentForCoreImport(String content) {
+  static String _normalizeContentForCoreImport(String content, {bool strictTransport = false}) {
     final normalized = _decodeOuterBase64Json(content).trim();
     if (normalized.isEmpty) return content;
-    final converted = _convertXrayJsonLinesToUriList(normalized);
+    final converted = _convertXrayJsonLinesToUriList(normalized, strictTransport: strictTransport);
     return sanitizeImportedServerConfigs(converted ?? normalized);
   }
 
-  static String normalizeContentForCoreImport(String content) => _normalizeContentForCoreImport(content);
+  static String normalizeContentForCoreImport(String content, {bool strictTransport = false}) =>
+      _normalizeContentForCoreImport(content, strictTransport: strictTransport);
 
   @visibleForTesting
   static String sanitizeImportedServerConfigs(String content) {
@@ -466,7 +467,7 @@ class ProfileParser {
 
   // Convert only proxy leaves. Never import another client's listeners, DNS,
   // routing, executable settings or synthetic balancer into the running TUN.
-  static String? _convertXrayJsonLinesToUriList(String content) {
+  static String? _convertXrayJsonLinesToUriList(String content, {required bool strictTransport}) {
     final output = <String>[];
     final grouped = <String, String>{};
     var converted = false;
@@ -528,6 +529,7 @@ class ProfileParser {
             "proxy";
         if (_isAutoServerConfigName(name)) continue;
         try {
+          if (strictTransport && !_canRepresentStream(outbound)) continue;
           for (final link in _xrayProxyLinks(outbound, name)) {
             if (balanced) {
               grouped[link.split('#').first] = link;
@@ -670,8 +672,9 @@ class ProfileParser {
           stream?["tcpSettings"] != null ||
           stream?["rawSettings"] != null ||
           settings["plugin"] != null ||
-          settings["uot"] == true)
+          settings["uot"] == true) {
         return;
+      }
       for (final peer in _asList(settings["servers"] ?? [settings])) {
         final server = _asMap(peer);
         final host = _xrayHost(server?["address"]);
@@ -686,8 +689,9 @@ class ProfileParser {
             password is! String ||
             password.isEmpty ||
             server?["plugin"] != null ||
-            server?["uot"] == true)
+            server?["uot"] == true) {
           continue;
+        }
         yield Uri(
           scheme: "ss",
           userInfo: '${Uri.encodeComponent(method)}:${Uri.encodeComponent(password)}',
@@ -850,6 +854,129 @@ class ProfileParser {
     return '$length,$delay';
   }
 
+  static const _xhttpFields = {
+    'headers',
+    'xPaddingBytes',
+    'xPaddingObfsMode',
+    'xPaddingKey',
+    'xPaddingHeader',
+    'xPaddingPlacement',
+    'xPaddingMethod',
+    'sessionIDPlacement',
+    'sessionIDKey',
+    'seqPlacement',
+    'seqKey',
+    'uplinkHTTPMethod',
+    'uplinkDataPlacement',
+    'uplinkDataKey',
+    'uplinkChunkSize',
+    'noGRPCHeader',
+    'noSSEHeader',
+    'scMaxEachPostBytes',
+    'scMinPostsIntervalMs',
+    'scMaxBufferedPosts',
+    'scStreamUpServerSecs',
+    'xmux',
+    'downloadSettings',
+    'domainStrategy',
+  };
+
+  // Subscription feeds can include inert settings for many transports. For a
+  // manually supplied leaf, never accept a different transport as a fallback.
+  static bool _canRepresentStream(Map<String, dynamic> outbound) {
+    final stream = _asMap(outbound['streamSettings']);
+    if (stream == null) return outbound['streamSettings'] == null;
+    final protocol = outbound['protocol'];
+    final network = _stringValue(stream['network'])?.toLowerCase() ?? 'tcp';
+    final security = _stringValue(stream['security'])?.toLowerCase() ?? 'none';
+    bool active(dynamic value) =>
+        value != null &&
+        value != false &&
+        value != '' &&
+        !(value is List && value.isEmpty) &&
+        !(value is Map && value.isEmpty);
+    bool supports(String key, Set<String> fields) {
+      final settings = _asMap(stream[key]);
+      if (settings == null) return stream[key] == null;
+      return settings.entries.every((e) => fields.contains(e.key) || !active(e.value));
+    }
+
+    final masks = _asMap(stream['finalmask']);
+    if (masks == null && stream['finalmask'] != null) return false;
+    if (masks != null && masks.entries.any((e) => e.key != 'udp' && e.key != 'tcp' && active(e.value))) return false;
+    if (active(masks?['tcp']) &&
+        (protocol != 'vless' ||
+            security != 'tls' ||
+            !const {'ws', 'grpc'}.contains(network) ||
+            _helloFragment(stream) == null)) {
+      return false;
+    }
+    final hy2 =
+        protocol == 'hysteria2' ||
+        protocol == 'hy2' ||
+        (protocol == 'hysteria' && _intValue(_asMap(outbound['settings'])?['version']) == 2);
+    if (active(masks?['udp']) && !hy2) return false;
+    if (!supports('tlsSettings', {
+      'serverName',
+      'server_name',
+      'allowInsecure',
+      'pinnedPeerCertSha256',
+      if (!hy2) ...['alpn', 'fingerprint'],
+    })) {
+      return false;
+    }
+    if (!supports('realitySettings', {
+      'publicKey',
+      'public_key',
+      'password',
+      'shortId',
+      'short_id',
+      'serverName',
+      'server_name',
+      'fingerprint',
+    })) {
+      return false;
+    }
+    if ((security != 'tls' && active(stream['tlsSettings'])) ||
+        (security != 'reality' && active(stream['realitySettings']))) {
+      return false;
+    }
+    if (hy2) {
+      return const {'hysteria', 'hysteria2', 'hy2', 'udp', 'tcp'}.contains(network) &&
+          supports('hysteriaSettings', {'auth', 'version'});
+    }
+    if (protocol == 'hysteria' || active(stream['sockopt'])) return false;
+    for (final field in ['tcpSettings', 'rawSettings']) {
+      if (!supports(field, {'header'})) return false;
+      final header = _asMap(stream[field])?['header'];
+      if (active(header) && (_asMap(header)?['type'] != 'none' || _asMap(header)!.length != 1)) return false;
+    }
+    for (final key in stream.keys) {
+      if (!key.endsWith('Settings') || !active(stream[key])) continue;
+      if (const {'tlsSettings', 'realitySettings', 'tcpSettings', 'rawSettings'}.contains(key)) continue;
+      if (const {'xhttp', 'splithttp'}.contains(network) && const {'xhttpSettings', 'splithttpSettings'}.contains(key)) {
+        continue;
+      }
+      if (key != '${network}Settings') return false;
+    }
+    return switch (network) {
+      'tcp' || 'raw' => true,
+      'ws' || 'httpupgrade' => supports('${network}Settings', {'headers', 'host', 'path'}),
+      'grpc' => supports('grpcSettings', {'authority', 'serviceName'}),
+      'xhttp' || 'splithttp' =>
+        !(stream['xhttpSettings'] != null && stream['splithttpSettings'] != null) &&
+            supports(stream['xhttpSettings'] != null ? 'xhttpSettings' : 'splithttpSettings', {
+              'host',
+              'path',
+              'mode',
+              'extra',
+              ..._xhttpFields,
+            }),
+      'http' || 'quic' => !active(stream['${network}Settings']),
+      _ => false,
+    };
+  }
+
   static Map<String, String> _xrayTransportParams(Map<String, dynamic> outbound) {
     final params = <String, String>{};
     final stream = _asMap(outbound["streamSettings"]);
@@ -903,14 +1030,29 @@ class ProfileParser {
     final sid = _stringValue(realitySettings?["shortId"] ?? realitySettings?["short_id"]);
     if (sid != null && sid.isNotEmpty) params["sid"] = sid;
 
-    final wsSettings = _asMap(stream["wsSettings"] ?? stream["httpupgradeSettings"]);
+    final wsSettings = network == 'ws' || network == 'httpupgrade' ? _asMap(stream['${network}Settings']) : null;
     final wsHeaders = _asMap(wsSettings?["headers"]);
-    final wsHost = _stringValue(wsSettings?["host"] ?? wsHeaders?["Host"] ?? wsHeaders?["host"]);
+    if (wsSettings?['headers'] != null && wsHeaders == null) throw const FormatException('Invalid upgrade headers');
+    var wsHost = _stringValue(wsSettings?["host"]);
+    final headers = <String, String>{};
+    for (final entry in wsHeaders?.entries ?? const <MapEntry<String, dynamic>>[]) {
+      final value = entry.value;
+      if (value is! String || value.contains(RegExp(r'[\r\n]'))) {
+        throw const FormatException('Invalid upgrade header');
+      }
+      if (entry.key.toLowerCase() == 'host') {
+        if (wsHost != null && wsHost != value) throw const FormatException('Conflicting upgrade host');
+        wsHost = value;
+      } else {
+        headers[entry.key] = value;
+      }
+    }
+    if (headers.isNotEmpty) params['headers'] = jsonEncode(headers);
     final wsPath = _stringValue(wsSettings?["path"]);
     if (wsHost != null && wsHost.isNotEmpty) params["host"] = wsHost;
     if (wsPath != null && wsPath.isNotEmpty) params["path"] = wsPath;
 
-    final grpcSettings = _asMap(stream["grpcSettings"]);
+    final grpcSettings = network == 'grpc' ? _asMap(stream['grpcSettings']) : null;
     final authority = _stringValue(grpcSettings?["authority"]);
     if (authority != null && authority.isNotEmpty) params["authority"] = authority;
     final serviceName = _stringValue(grpcSettings?["serviceName"]);
@@ -918,7 +1060,9 @@ class ProfileParser {
       params["serviceName"] = serviceName;
     }
 
-    final xhttpSettings = _asMap(stream["xhttpSettings"] ?? stream["splithttpSettings"]);
+    final xhttpSettings = network == 'xhttp' || network == 'splithttp'
+        ? _asMap(stream["xhttpSettings"] ?? stream["splithttpSettings"])
+        : null;
     final xhttpHost = _stringValue(xhttpSettings?["host"]);
     final xhttpPath = _stringValue(xhttpSettings?["path"]);
     final xhttpMode = _stringValue(xhttpSettings?["mode"]);
@@ -931,31 +1075,7 @@ class ProfileParser {
         throw const FormatException('Unsupported XHTTP extra settings');
       }
       final extra = {
-        for (final key in [
-          "headers",
-          "xPaddingBytes",
-          "xPaddingObfsMode",
-          "xPaddingKey",
-          "xPaddingHeader",
-          "xPaddingPlacement",
-          "xPaddingMethod",
-          "sessionIDPlacement",
-          "sessionIDKey",
-          "seqPlacement",
-          "seqKey",
-          "uplinkHTTPMethod",
-          "uplinkDataPlacement",
-          "uplinkDataKey",
-          "uplinkChunkSize",
-          "noGRPCHeader",
-          "noSSEHeader",
-          "scMaxEachPostBytes",
-          "scMinPostsIntervalMs",
-          "scMaxBufferedPosts",
-          "scStreamUpServerSecs",
-          "xmux",
-          "downloadSettings",
-        ])
+        for (final key in _xhttpFields)
           if (xhttpSettings[key] != null) key: xhttpSettings[key],
         ...?_asMap(xhttpSettings["extra"]),
       };

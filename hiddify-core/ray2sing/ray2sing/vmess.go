@@ -1,12 +1,12 @@
 package ray2sing
 
 import (
+	"encoding/json"
 	"fmt"
 	"strconv"
+	"strings"
 
 	T "github.com/sagernet/sing-box/option"
-
-	"encoding/json"
 )
 
 func decodeVmess(vmessConfig string) (map[string]string, error) {
@@ -20,27 +20,33 @@ func decodeVmess(vmessConfig string) (map[string]string, error) {
 	if err != nil {
 		return nil, err
 	}
-	strdata := convertToStrings(data)
-	return strdata, nil
-}
-
-func convertToStrings(data map[string]interface{}) map[string]string {
-	stringMap := make(map[string]string)
+	// Query-based protocols already normalize keys in ParseUrl. Apply the
+	// same convention to VMess JSON without lowercasing values or headers.
+	fields := make(map[string]string, len(data))
 	for key, value := range data {
+		key = strings.ReplaceAll(strings.ToLower(key), "_", "")
+		if _, duplicate := fields[key]; duplicate {
+			return nil, fmt.Errorf("duplicate VMess option")
+		}
 		switch v := value.(type) {
 		case string:
-			stringMap[key] = v
+			fields[key] = v
 		case float64:
-			stringMap[key] = strconv.Itoa(int(v))
-		// case map[string]interface{}:
-		// 	stringMap[key] = convertToStrings(v)
-
+			fields[key] = strconv.Itoa(int(v))
+		case map[string]interface{}:
+			raw, err := json.Marshal(v)
+			if err != nil {
+				return nil, err
+			}
+			fields[key] = string(raw)
 		default:
-			stringMap[key] = fmt.Sprintf("%v", v)
+			fields[key] = fmt.Sprintf("%v", v)
 		}
 	}
-	return stringMap
-
+	if fields["security"] == "" && (fields["tls"] == "reality" || fields["tls"] == "tls") {
+		fields["security"] = fields["tls"]
+	}
+	return fields, nil
 }
 
 func VmessSingbox(vmessURL string) (*T.Outbound, error) {
@@ -58,7 +64,7 @@ func VmessSingbox(vmessURL string) (*T.Outbound, error) {
 	if decoded["scy"] != "" {
 		security = decoded["scy"]
 	}
-	packetEncoding := decoded["packetEncoding"]
+	packetEncoding := decoded["packetencoding"]
 	if packetEncoding == "" {
 		packetEncoding = "xudp"
 	}

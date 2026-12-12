@@ -4,6 +4,8 @@ import 'dart:io';
 
 import 'package:zeon/features/profile/data/profile_parser.dart';
 
+part 'personal_links.dart';
+
 typedef _Json = Map<String, dynamic>;
 
 /// One manually supplied endpoint. [source], [coreInput] and [identity] contain
@@ -25,8 +27,8 @@ final class PersonalServer {
 
   PersonalServer renamed(String name) {
     final label = _checkName(name);
-    if (protocol == 'vless') return PersonalServer._namedVless(identity, label, host, port);
-    return PersonalServer._xray(jsonDecode(source) as _Json, label);
+    if (source.startsWith('{')) return PersonalServer._xray(jsonDecode(source) as _Json, label);
+    return _parseLink(source, label: label);
   }
 
   /// Parse locally. Never pass a pasted document or URL to the subscription
@@ -34,7 +36,7 @@ final class PersonalServer {
   static List<PersonalServer> parse(String text) {
     if (text.length > _maxBytes || utf8.encode(text).length > _maxBytes) throw _tooLarge;
     final input = text.trim();
-    if (input.isEmpty) throw const FormatException('Вставьте ссылку VLESS или конфигурацию сервера в JSON.');
+    if (input.isEmpty) throw const FormatException('Вставьте ссылку на сервер или JSON.');
     try {
       final result = <PersonalServer>[];
       var bytes = 0;
@@ -79,8 +81,7 @@ final class PersonalServer {
         for (final raw in const LineSplitter().convert(input)) {
           final line = raw.trim();
           if (line.isEmpty) continue;
-          if (!line.toLowerCase().startsWith('vless://')) throw _links;
-          add(PersonalServer._vless(line));
+          add(_parseLink(line));
         }
       }
       if (result.isEmpty) throw _invalid;
@@ -91,62 +92,6 @@ final class PersonalServer {
       // Dart URI/JSON errors include the offending input. Never relay them.
       throw _invalid;
     }
-  }
-
-  factory PersonalServer._vless(String input) {
-    if (RegExp('%(?![a-fA-F0-9]{2})').hasMatch(input) || _control.hasMatch(input)) throw _invalid;
-    final uri = Uri.parse(input);
-    if (uri.scheme != 'vless' || !uri.hasPort || (uri.path.isNotEmpty && uri.path != '/')) throw _invalid;
-    _checkEndpoint(uri.host, uri.port);
-    final id = uri.userInfo.toLowerCase();
-    if (!_uuid.hasMatch(id)) throw _invalid;
-    // Match ray2sing.ParseUrl's lookup keys; transport values are case-sensitive.
-    final params = SplayTreeMap<String, String>();
-    for (final entry in uri.queryParametersAll.entries) {
-      final key = entry.key.toLowerCase().replaceAll('_', '');
-      if (!_parameters.contains(key)) throw _unsupported;
-      if (entry.value.length != 1 || params.containsKey(key)) throw _invalid;
-      final value = entry.value.single;
-      if (_control.hasMatch(value) || value.contains('://')) throw _links;
-      params[key] = value;
-    }
-    if (params['encryption'] == 'none') params.remove('encryption');
-    if (params['security'] == 'none') params.remove('security');
-    if (params['type'] == 'tcp' || params['type'] == 'raw') params.remove('type');
-    if (params['headertype'] == 'none') params.remove('headertype');
-    if (params.containsKey('encryption') ||
-        !const {null, 'tls', 'reality'}.contains(params['security']) ||
-        !const {null, 'ws', 'grpc', 'http', 'httpupgrade', 'quic', 'xhttp', 'splithttp'}.contains(params['type'])) {
-      throw _unsupported;
-    }
-    if (params['security'] == 'reality') {
-      final key = params['pbk'] ?? '';
-      if (!RegExp(r'^[\w-]{43}$').hasMatch(key) ||
-          base64Url.decode('$key=').every((b) => b == 0) ||
-          !RegExp(r'^(?:[\da-fA-F]{2}){0,8}$').hasMatch(params['sid'] ?? '')) {
-        throw _invalid;
-      }
-    } else if (params.containsKey('pbk') || params.containsKey('sid')) {
-      throw _invalid;
-    }
-    if (params['extra'] case final String extra) {
-      if (!const {'xhttp', 'splithttp'}.contains(params['type'])) throw _unsupported;
-      _checkFields(_object(jsonDecode(extra)));
-    }
-    final identity = Uri(
-      scheme: 'vless',
-      userInfo: id,
-      host: uri.host,
-      port: uri.port,
-      queryParameters: params.isEmpty ? null : params,
-    ).toString();
-    final name = Uri.decodeComponent(uri.fragment).trim();
-    return PersonalServer._namedVless(identity, _checkName(name.isEmpty ? uri.host : name), uri.host, uri.port);
-  }
-
-  factory PersonalServer._namedVless(String identity, String name, String host, int port) {
-    final link = '$identity#${Uri.encodeComponent(name)}';
-    return PersonalServer._(name, 'vless', host, port, link, link, identity);
   }
 
   // Split before conversion so a malformed member can never be silently
@@ -196,27 +141,12 @@ final class PersonalServer {
     _checkEndpoint(host, port);
     final name = _checkName(label == null || label.trim().isEmpty ? host : label);
     final source = jsonEncode({...node, 'tag': name});
-    final converted = ProfileParser.normalizeContentForCoreImport(source);
+    final converted = ProfileParser.normalizeContentForCoreImport(source, strictTransport: true);
     if (converted.isEmpty || converted.contains('\n')) throw _unsupported;
-    // Uri(fragment: ...) preserves valid %-escapes. JSON labels are literal,
-    // so explicitly encode them once when creating a URI.
-    final link = converted.startsWith('vmess://')
-        ? converted
-        : '${converted.split('#').first}#${Uri.encodeComponent(name)}';
-    if (link.startsWith('vless://')) return PersonalServer._vless(link);
-    final protocol = node['protocol'] as String;
-    final String identity;
-    if (link.startsWith('vmess://')) {
-      final config = _object(jsonDecode(utf8.decode(base64Decode(link.substring(8)))))..remove('ps');
-      if (!_uuid.hasMatch(config['id'] as String)) throw _invalid;
-      identity = jsonEncode(config);
-    } else {
-      final uri = Uri.parse(link);
-      if (!const {'ss', 'trojan', 'hy2', 'hysteria'}.contains(uri.scheme)) throw _unsupported;
-      if (uri.userInfo.isEmpty && (uri.queryParameters['auth'] ?? '').isEmpty) throw _invalid;
-      identity = uri.removeFragment().toString();
-    }
-    return PersonalServer._(name, protocol, host, port, source, link, identity);
+    final server = _parseLink(converted, label: name, fromXray: true);
+    if (server.host != host || server.port != port) throw _invalid;
+    if (server.protocol == 'vless') return server;
+    return PersonalServer._(name, server.protocol, host, port, source, server.coreInput, server.identity);
   }
 
   // Project only supported sing-box VLESS fields into the same URI pathway.
@@ -232,9 +162,30 @@ final class PersonalServer {
     final utls = _object(tls['utls'] ?? <String, dynamic>{});
     _only(utls, {'enabled', 'fingerprint'});
     final transport = _object(node['transport'] ?? <String, dynamic>{});
-    _only(transport, {'type', 'path', 'host', 'headers', 'service_name', 'authority'});
-    final headers = _object(transport['headers'] ?? <String, dynamic>{});
-    _only(headers, {'Host', 'host'});
+    final isXhttp = _xhttpTypes.contains(transport['type']);
+    _only(transport, {
+      'type',
+      'path',
+      'host',
+      'headers',
+      'service_name',
+      'authority',
+      if (isXhttp) ...{'mode', 'downloadSettings', ..._xhttpBase},
+    });
+    final headers = _httpHeaders(_object(transport['headers'] ?? <String, dynamic>{}), allowHost: true);
+    final hostKey = headers.keys.where((k) => k.toLowerCase() == 'host').firstOrNull;
+    final host = hostKey == null ? null : headers.remove(hostKey);
+    if (host != null && transport['host'] != null && host != transport['host']) throw _invalid;
+    final extra = <String, dynamic>{
+      if (isXhttp) ...{
+        for (final entry in transport.entries)
+          if (!const {'type', 'mode', 'path', 'host', 'headers'}.contains(entry.key)) entry.key: entry.value,
+        if (headers.isNotEmpty) 'headers': headers,
+      },
+    };
+    if (extra['downloadSettings'] case final _Json download) {
+      extra['downloadSettings'] = _singBoxDownload(download);
+    }
     if (tls.isNotEmpty && tls['enabled'] != true) throw _unsupported;
     if (reality.isNotEmpty && reality['enabled'] != true) throw _unsupported;
     final params = <String, dynamic>{
@@ -242,13 +193,16 @@ final class PersonalServer {
       'packetEncoding': node['packet_encoding'],
       'type': transport['type'],
       'path': transport['path'],
-      'host': transport['host'] ?? headers['Host'] ?? headers['host'],
+      'host': transport['host'] ?? host,
+      if (headers.isNotEmpty && !isXhttp) 'headers': jsonEncode(headers),
+      if (extra.isNotEmpty) 'extra': jsonEncode(extra),
+      'mode': transport['mode'],
       'serviceName': transport['service_name'],
       'authority': transport['authority'],
       if (tls.isNotEmpty) 'security': reality.isNotEmpty ? 'reality' : 'tls',
       'sni': tls['server_name'],
       if (tls['insecure'] == true) 'insecure': '1',
-      'alpn': (tls['alpn'] as List?)?.cast<String>().join(','),
+      'alpn': tls['alpn'] is String ? tls['alpn'] : (tls['alpn'] as List?)?.cast<String>().join(','),
       if (utls['enabled'] == true) 'fp': utls['fingerprint'],
       'pbk': reality['public_key'],
       'sid': reality['short_id'],
@@ -260,7 +214,7 @@ final class PersonalServer {
       port: node['server_port'] as int,
       queryParameters: params.cast<String, String>(),
     );
-    return PersonalServer._vless('$uri#${Uri.encodeComponent(label ?? '')}');
+    return _parseLink(uri.toString(), label: label);
   }
 }
 
@@ -332,6 +286,7 @@ const _parameters = {
   'servicename',
   'authority',
   'host',
+  'headers',
   'path',
   'mode',
   'extra',
@@ -347,6 +302,6 @@ class _InputError extends FormatException {
 
 const _invalid = _InputError('Проверьте адрес, порт и ключ сервера.');
 const _unsupported = _InputError('Эта конфигурация не поддерживается.');
-const _links = _InputError('Нужен VLESS или JSON сервера.');
+const _links = _InputError('Нужна ссылка на сервер или JSON. Подписки не принимаются.');
 const _tooMany = _InputError('За один раз можно добавить до 100 серверов.');
 const _tooLarge = _InputError('Слишком большой объём данных. Вставьте до 256 КБ за один раз.');

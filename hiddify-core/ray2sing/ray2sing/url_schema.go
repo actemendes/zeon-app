@@ -3,7 +3,6 @@ package ray2sing
 import (
 	"errors"
 	"net/url"
-	"regexp"
 	"strings"
 
 	T "github.com/sagernet/sing-box/option"
@@ -49,16 +48,18 @@ func ParseUrl(inputURL string, defaultPort uint16) (*UrlSchema, error) {
 		Name:     parsedURL.Fragment,
 		Params:   make(map[string]string),
 	}
-	if isBase64CharsOnly(data.Username) {
-		userInfo, err := decodeBase64IfNeeded(data.Username)
-
-		// fmt.Print(userInfo)
-		if err == nil && isValidChar(userInfo) {
-			// If decoding is successful, use the decoded string
-			userDetails := strings.Split(userInfo, ":")
-			if len(userDetails) == 2 {
-				data.Username = userDetails[0]
-				data.Password = userDetails[1]
+	if data.Scheme == "trojan" || data.Scheme == "strojan" {
+		if password, ok := parsedURL.User.Password(); ok {
+			data.Username += ":" + password
+			data.Password = ""
+		}
+	}
+	// SIP002 alone allows an encoded "method:password" username. Credentials
+	// for other protocols are opaque even if they happen to decode as Base64.
+	if _, hasPassword := parsedURL.User.Password(); data.Scheme == "ss" && !hasPassword {
+		if value, err := decodeBase64IfNeeded(data.Username); err == nil {
+			if method, pass, ok := strings.Cut(value, ":"); ok && method != "" && pass != "" {
+				data.Username, data.Password = method, pass
 			}
 		}
 	}
@@ -103,17 +104,4 @@ func getPassword(u *url.URL) string {
 		return password
 	}
 	return ""
-}
-
-var base64CharRegex = regexp.MustCompile(`^[A-Za-z0-9+/=]+$`)
-
-func isBase64CharsOnly(s string) bool {
-	return base64CharRegex.MatchString(s)
-}
-
-var validCharRegex = regexp.MustCompile(`^[A-Za-z0-9+/=_)(: !~@#$%^&*-]+$`)
-
-func isValidChar(s string) bool {
-
-	return validCharRegex.MatchString(s)
 }

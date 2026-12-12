@@ -152,7 +152,7 @@ void main() {
     expect(edited.source, isNot(contains('test-b')));
     expect(PersonalServer.parse(edited.source).single.coreInput, edited.coreInput);
     expect(edited.coreInput, startsWith('trojan://'));
-    expect(() => PersonalServer.parse(edited.coreInput), throwsFormatException);
+    expect(PersonalServer.parse(edited.coreInput).single.identity, edited.identity);
   });
 
   test('projects sing-box VLESS TLS and WebSocket settings onto a single link', () {

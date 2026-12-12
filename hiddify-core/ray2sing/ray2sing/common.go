@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net"
+	"net/http"
 	"net/url"
 	"strconv"
 
@@ -17,6 +18,7 @@ import (
 	T "github.com/sagernet/sing-box/option"
 	E "github.com/sagernet/sing/common/exceptions"
 	"github.com/sagernet/sing/common/json/badoption"
+	"golang.org/x/net/http/httpguts"
 )
 
 const USER_AGENT string = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/127.0.0.0 Safari/537.36"
@@ -83,7 +85,7 @@ func getTLSOptions(decoded map[string]string) T.OutboundTLSOptionsContainer {
 		// getTransportOptions already fixes the protocol for WS, HTTPUpgrade
 		// and gRPC. Advertising h2 for a WS upgrade breaks some front ends.
 		tlsOptions.ALPN = strings.Split(alpn, ",")
-		if getALPNversion(tlsOptions.ALPN) == 3 && (decoded["type"] == "xhttp" || decoded["net"] == "xhttp") {
+		if getALPNversion(tlsOptions.ALPN) == 3 && isXHTTP(getOneOfN(decoded, "", "net", "type")) {
 			tlsOptions.UTLS = nil
 		}
 
@@ -156,6 +158,32 @@ func getMuxOptions(decoded map[string]string) *option.OutboundMultiplexOptions {
 	}
 	return &mux
 }
+
+// Carry additional upgrade headers through the URI bridge as one JSON
+// object. Headers for the handshake itself belong to the transport.
+func upgradeHeaders(raw string) (badoption.HTTPHeader, error) {
+	if raw == "" {
+		return nil, nil
+	}
+	var fields map[string]string
+	if err := json.Unmarshal([]byte(raw), &fields); err != nil || fields == nil {
+		return nil, fmt.Errorf("invalid upgrade headers")
+	}
+	headers := make(badoption.HTTPHeader, len(fields))
+	for key, value := range fields {
+		key = http.CanonicalHeaderKey(key)
+		if !httpguts.ValidHeaderFieldName(key) || !httpguts.ValidHeaderFieldValue(value) || headers[key] != nil {
+			return nil, fmt.Errorf("invalid or duplicate upgrade header")
+		}
+		switch key {
+		case "Host", "Connection", "Upgrade", "Transfer-Encoding", "Content-Length", "Sec-Websocket-Key", "Sec-Websocket-Version":
+			return nil, fmt.Errorf("reserved upgrade header")
+		}
+		headers[key] = badoption.Listable[string]{value}
+	}
+	return headers, nil
+}
+
 func getTransportOptions(decoded map[string]string) (*option.V2RayTransportOptions, error) {
 	var transportOptions option.V2RayTransportOptions
 	host, net, path := decoded["host"], decoded["net"], decoded["path"]
@@ -173,6 +201,13 @@ func getTransportOptions(decoded map[string]string) (*option.V2RayTransportOptio
 		net = "http"
 	}
 
+	headers, err := upgradeHeaders(decoded["headers"])
+	if err != nil {
+		return nil, err
+	}
+	if headers != nil && net != "ws" && net != "httpupgrade" {
+		return nil, fmt.Errorf("unexpected upgrade headers")
+	}
 	switch net {
 	case "tcp":
 		return nil, nil
@@ -192,9 +227,8 @@ func getTransportOptions(decoded map[string]string) (*option.V2RayTransportOptio
 	case "httpupgrade":
 		decoded["alpn"] = "http/1.1"
 		transportOptions.Type = C.V2RayTransportTypeHTTPUpgrade
-		if host != "" {
-			transportOptions.HTTPUpgradeOptions.Headers = badoption.HTTPHeader{"Host": {host}}
-		}
+		transportOptions.HTTPUpgradeOptions.Host = host
+		transportOptions.HTTPUpgradeOptions.Headers = headers
 		if path != "" {
 			if !strings.HasPrefix(path, "/") {
 				path = "/" + path
@@ -222,8 +256,12 @@ func getTransportOptions(decoded map[string]string) (*option.V2RayTransportOptio
 
 		transportOptions.Type = C.V2RayTransportTypeWebsocket
 		if host != "" {
-			transportOptions.WebsocketOptions.Headers = badoption.HTTPHeader{"Host": {host}}
+			if headers == nil {
+				headers = make(badoption.HTTPHeader)
+			}
+			headers["Host"] = badoption.Listable[string]{host}
 		}
+		transportOptions.WebsocketOptions.Headers = headers
 		if path != "" {
 			if !strings.HasPrefix(path, "/") {
 				path = "/" + path
@@ -262,6 +300,11 @@ func getTransportOptions(decoded map[string]string) (*option.V2RayTransportOptio
 
 	case "xhttp", "splithttp":
 		transportOptions.Type = C.V2RayTransportTypeXHTTP
+		switch decoded["mode"] {
+		case "", "auto", "stream-one", "stream-up", "packet-up":
+		default:
+			return nil, errXHTTP
+		}
 		transportOptions.XHTTPOptions = option.V2RayXHTTPOptions{
 			Mode: getOneOfN(decoded, "auto", "mode"),
 			V2RayXHTTPBaseOptions: option.V2RayXHTTPBaseOptions{
@@ -271,117 +314,10 @@ func getTransportOptions(decoded map[string]string) (*option.V2RayTransportOptio
 		}
 
 		if extra, ok := decoded["extra"]; ok {
-			x := XHTTPExtra{}
-			err := json.Unmarshal([]byte(extra), &x)
-			if err != nil {
+			if err := applyXHTTPExtra(&transportOptions.XHTTPOptions, extra); err != nil {
 				return nil, err
 			}
-			transportOptions.XHTTPOptions.V2RayXHTTPBaseOptions = x.V2RayXHTTPBaseOptions
-			if transportOptions.XHTTPOptions.Host == "" {
-				transportOptions.XHTTPOptions.Host = host
-			}
-			if transportOptions.XHTTPOptions.Path == "" {
-				transportOptions.XHTTPOptions.Path = path
-			}
-			if dl := x.DownloadSettings; dl != nil {
-				transportOptions.XHTTPOptions.Download = &option.V2RayXHTTPDownloadOptions{
-					V2RayXHTTPBaseOptions: dl.V2RayXHTTPBaseOptions,
-					ServerOptions: option.ServerOptions{
-						Server:     dl.Address,
-						ServerPort: uint16(dl.Port),
-					},
-				}
-				if transportOptions.XHTTPOptions.Download.Path == "" {
-					transportOptions.XHTTPOptions.Download.Path = path
-				}
-				if dl.Security == "tls" && dl.TLSSettings != nil {
-					transportOptions.XHTTPOptions.Download.TLS = &option.OutboundTLSOptions{
-						Enabled:    true,
-						ALPN:       dl.TLSSettings.ALPN,
-						Insecure:   dl.TLSSettings.Insecure,
-						ServerName: dl.TLSSettings.ServerName,
-					}
-
-					if dl.TLSSettings.Fingerprint != "" && getALPNversion(dl.TLSSettings.ALPN) != 3 {
-						transportOptions.XHTTPOptions.Download.TLS.UTLS = &option.OutboundUTLSOptions{
-							Enabled:     true,
-							Fingerprint: dl.TLSSettings.Fingerprint,
-						}
-					}
-				}
-				if dl.Security == "reality" && dl.REALITYSettings != nil {
-					transportOptions.XHTTPOptions.Download.TLS = &option.OutboundTLSOptions{
-						Enabled: true,
-						Reality: &option.OutboundRealityOptions{
-							Enabled:   true,
-							PublicKey: dl.REALITYSettings.PublicKey,
-							ShortID:   dl.REALITYSettings.ShortId,
-						},
-						ServerName: dl.REALITYSettings.ServerName,
-					}
-					if dl.REALITYSettings.Fingerprint != "" {
-						transportOptions.XHTTPOptions.Download.TLS.UTLS = &option.OutboundUTLSOptions{
-							Enabled:     true,
-							Fingerprint: dl.REALITYSettings.Fingerprint,
-						}
-					}
-				}
-
-			}
-
 		}
-
-		// 	var extraConfig option.V2RayXHTTPBaseOptions
-		// 	err := json.Unmarshal([]byte(extra), &extraConfig)
-		// 	if err != nil {
-		// 		return nil, err
-		// 	}
-		// 	if headers, ok := extraConfig["headers"]; ok {
-		// 		if headersMap, ok := headers.(map[string]string); ok {
-		// 			transportOptions.XHTTPOptions.Headers = make(badoption.HTTPHeader, len(headersMap))
-		// 			for k, v := range headersMap {
-		// 				transportOptions.XHTTPOptions.Headers[k] = badoption.Listable[string]{v}
-		// 			}
-		// 		}
-		// 	}
-		// 	if dlsettings, ok := extraConfig["downloadSettings"]; ok {
-		// 		if dlsettingsMap, ok := dlsettings.(map[string]any); ok {
-		// 			if addr, ok := dlsettingsMap["address"]; ok {
-		// 				if addrs, ok := addr.(string); ok {
-		// 					transportOptions.XHTTPOptions.DownloadServer = addrs
-		// 				}
-		// 			}
-		// 			if port, ok := dlsettingsMap["port"]; ok {
-		// 				if portInt, ok := port.(int); ok {
-		// 					transportOptions.XHTTPOptions.DownloadServerPort = uint16(portInt)
-		// 				} else if portuInt, ok := port.(uint16); ok {
-		// 					transportOptions.XHTTPOptions.DownloadServerPort = portuInt
-		// 				} else if ports, ok := port.(string); ok {
-		// 					transportOptions.XHTTPOptions.DownloadServerPort = toUInt16(ports, 0)
-		// 				}
-		// 			}
-
-		// 		}
-		// 	}
-		// 	if noGRPCHeader, ok := extraConfig["noGRPCHeader"]; ok {
-		// 		if noGRPCHeaderb, ok := noGRPCHeader.(bool); ok {
-		// 			transportOptions.XHTTPOptions.NoGRPCHeader = noGRPCHeaderb
-		// 		}
-		// 	}
-		// 	if noSSEHeader, ok := extraConfig["noSSEHeader"]; ok {
-		// 		if noSSEHeaderb, ok := noSSEHeader.(bool); ok {
-		// 			transportOptions.XHTTPOptions.NoGRPCHeader = noSSEHeaderb
-		// 		}
-		// 	}
-
-		// 	if scMaxBufferedPosts, ok := extraConfig["scMaxBufferedPosts"]; ok {
-		// 		if scMaxBufferedPosti, ok := scMaxBufferedPosts.(int); ok {
-		// 			transportOptions.XHTTPOptions.MaxEachPostBytes = uint64(scMaxBufferedPosti)
-		// 		}
-		// 	}
-
-		// res["extra"] = extraConfig
-		// }
 
 	default:
 		return nil, E.New("unknown transport type: " + net)
@@ -402,31 +338,6 @@ func getALPNversion(s []string) int {
 	return 1
 }
 
-// func getV2RayXHTTPBaseOptions(extraConfig map[string]any) option.V2RayXHTTPBaseOptions {
-// 	opts := option.V2RayXHTTPBaseOptions{}
-// 	if headers, ok := extraConfig["headers"]; ok {
-// 		if headersMap, ok := headers.(map[string]string); ok {
-// 			opts.Headers = headersMap
-// 		}
-// 	}
-
-// 	if noGRPCHeader, ok := extraConfig["noGRPCHeader"]; ok {
-// 		if noGRPCHeaderb, ok := noGRPCHeader.(bool); ok {
-// 			opts.NoGRPCHeader = noGRPCHeaderb
-// 		}
-// 	}
-// 	if noSSEHeader, ok := extraConfig["noSSEHeader"]; ok {
-// 		if noSSEHeaderb, ok := noSSEHeader.(bool); ok {
-// 			opts.NoGRPCHeader = noSSEHeaderb
-// 		}
-// 	}
-
-//		if scMaxBufferedPosts, ok := extraConfig["scMaxBufferedPosts"]; ok {
-//			if scMaxBufferedPosti, ok := scMaxBufferedPosts.(int); ok {
-//				opts.ScMaxBufferedPosts = int64(scMaxBufferedPosti)
-//			}
-//		}
-//	}
 func getDialerOptions(decoded map[string]string) option.DialerOptions {
 	fragment := getFragmentOptions(decoded)
 	return T.DialerOptions{

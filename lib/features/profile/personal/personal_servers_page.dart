@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
@@ -6,6 +7,7 @@ import 'package:zeon/core/router/dialog/dialog_notifier.dart';
 import 'package:zeon/core/router/dialog/widgets/zeon_dialog.dart';
 import 'package:zeon/features/connection/notifier/connection_notifier.dart';
 import 'package:zeon/features/profile/personal/personal_api.dart';
+import 'package:zeon/features/profile/personal/personal_probe.dart';
 import 'package:zeon/features/profile/personal/personal_profile.dart';
 import 'package:zeon/features/profile/personal/personal_server.dart';
 import 'package:zeon/features/profile/personal/personal_servers_service.dart';
@@ -182,7 +184,10 @@ class _PersonalServersPageState extends ConsumerState<PersonalServersPage> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    Text('VLESS или JSON', style: theme.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w600)),
+                    Text(
+                      'Ссылка на сервер или JSON',
+                      style: theme.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w600),
+                    ),
                     const SizedBox(height: 5),
                     Text(
                       'Ссылки на подписки не принимаются.',
@@ -422,6 +427,30 @@ class _ServerSheetState extends ConsumerState<_ServerSheet> {
   bool _busy = false;
   String? _error;
   int _row = 0;
+  int? _testing;
+  final _results = <int, int>{};
+
+  Future<void> _probe(int row) async {
+    if (_testing != null || _busy) return;
+    final draft = _draft!;
+    setState(() {
+      _testing = row;
+      _results.remove(row);
+    });
+    var result = -1;
+    try {
+      result = await probePersonalServer(draft.parameters(row));
+    } catch (_) {
+      // Never put platform messages or credentials into a toast.
+    } finally {
+      if (mounted) {
+        setState(() {
+          _testing = null;
+          if (identical(_draft, draft)) _results[row] = result;
+        });
+      }
+    }
+  }
 
   @override
   void dispose() {
@@ -464,6 +493,7 @@ class _ServerSheetState extends ConsumerState<_ServerSheet> {
         _draft = _draft!.renamed(_row, _field.text);
         _show(_Step.review);
       } else if (_step == _Step.input) {
+        _results.clear();
         _draft = await service.prepare(widget.servers, _field.text, editedIndex: widget.initial?.editedIndex);
         if (mounted) _show(_Step.review);
       } else {
@@ -505,17 +535,18 @@ class _ServerSheetState extends ConsumerState<_ServerSheet> {
       _Step.input => 'Конфигурация',
       _Step.rename => 'Название',
       _Step.review when unchanged => 'Сервер',
-      _Step.review when draft!.count > 1 => 'Проверено · ${draft.count}',
-      _Step.review => 'Проверено',
+      _Step.review when draft!.count > 1 => 'Распознано · ${draft.count}',
+      _Step.review => 'Распознано',
     };
     final action = switch (_step) {
-      _Step.input => 'Проверить',
+      _Step.input => 'Разобрать',
       _Step.rename => 'Готово',
       _Step.review when unchanged => 'Изменить',
       _Step.review when draft!.editedIndex != null => 'Сохранить',
       _Step.review => 'Добавить',
     };
     final saving = reviewing && !unchanged;
+    final testing = _testing != null;
     return ZeonDialog(
       canDismiss: !_busy,
       title: Text(title),
@@ -537,8 +568,14 @@ class _ServerSheetState extends ConsumerState<_ServerSheet> {
                 key: ObjectKey(draft.server(i)),
                 draft: draft,
                 row: i,
-                rename: _busy ? null : () => _show(_Step.rename, row: i),
+                rename: _busy || testing ? null : () => _show(_Step.rename, row: i),
               ),
+              if (!kIsWeb && defaultTargetPlatform == TargetPlatform.android)
+                _ConnectionCheck(
+                  result: _results[i],
+                  testing: _testing == i,
+                  onPressed: _busy || testing ? null : () => _probe(i),
+                ),
             ],
             if (draft.skipped > 0) Text('Пропущено повторов — ${draft.skipped}.'),
             if (saving && (status?.isConnected ?? false)) const Text('VPN переподключится.'),
@@ -562,7 +599,7 @@ class _ServerSheetState extends ConsumerState<_ServerSheet> {
                 if (_error != null) setState(() => _error = null);
               },
               decoration: InputDecoration(
-                hintText: renaming ? 'Название сервера' : 'vless://… или JSON',
+                hintText: renaming ? 'Название сервера' : 'VLESS, SS, VMess, Trojan, HY2 или JSON',
                 border: const OutlineInputBorder(),
               ),
             ),
@@ -572,13 +609,59 @@ class _ServerSheetState extends ConsumerState<_ServerSheet> {
       actions: [
         TextButton(onPressed: _busy ? null : _back, child: Text(unchanged ? 'Закрыть' : 'Отмена')),
         TextButton(
-          onPressed: _busy || (saving && (status?.isSwitching ?? false))
+          onPressed: _busy || testing || (saving && (status?.isSwitching ?? false))
               ? null
               : unchanged
               ? () => _show(_Step.input)
               : _submit,
           child: _busy ? _spinner : Text(action),
         ),
+      ],
+    );
+  }
+}
+
+class _ConnectionCheck extends StatelessWidget {
+  const _ConnectionCheck({required this.result, required this.testing, required this.onPressed});
+
+  final int? result;
+  final bool testing;
+  final VoidCallback? onPressed;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final outcome = switch (result) {
+      null => null,
+      -2 => 'Отключите VPN и повторите проверку.',
+      -3 => 'Проверка недоступна для этой конфигурации.',
+      final int ms when ms > 0 => 'Соединение установлено · $ms мс',
+      _ => 'Нет ответа. Проверьте сеть и параметры сервера.',
+    };
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        TextButton.icon(
+          icon: testing ? _spinner : const Icon(Icons.network_check_rounded),
+          label: Text(
+            testing
+                ? 'Подключение…'
+                : result == null
+                ? 'Проверить соединение'
+                : 'Проверить ещё раз',
+          ),
+          onPressed: onPressed,
+        ),
+        if (outcome != null)
+          Semantics(
+            liveRegion: true,
+            child: Text(
+              outcome,
+              style: theme.textTheme.bodySmall?.copyWith(
+                color: result! > 0 ? theme.colorScheme.primary : theme.colorScheme.onSurfaceVariant,
+              ),
+            ),
+          ),
       ],
     );
   }

@@ -1,5 +1,6 @@
 package com.zeon.zeon
 
+import android.net.NetworkCapabilities
 import android.util.Log
 import com.zeon.zeon.bg.BoxService
 //import com.zeon.zeon.bg.BoxService.Companion.workingDir
@@ -16,6 +17,7 @@ import com.zeon.zeon.bg.CoreNativeOperationCoordinator
 import com.zeon.zeon.bg.CoreSetupDispatcher
 import com.zeon.zeon.bg.CoreShutdownDispatcher
 import com.zeon.zeon.bg.VpnSessionCoordinator
+import com.zeon.zeon.bg.VpnSessionPhase
 import com.zeon.zeon.bg.StartPermissionRequestCoordinator
 import com.zeon.zeon.bg.VpnSessionSnapshotCoordinator
 import com.zeon.zeon.bg.VpnStopSource
@@ -43,6 +45,7 @@ class MethodHandler(private val scope: CoroutineScope) : FlutterPlugin,
             MarkCoreStarted("mark_core_started"),
             GetVpnSessionSnapshot("get_vpn_session_snapshot"),
             GetPackageName("get_package_name"),
+            ProbePersonalServer("probe_personal_server"),
             AddGrpcClientPublicKey("add_grpc_client_public_key"),
             GetGrpcServerPublicKey("get_grpc_server_public_key"),
 
@@ -61,9 +64,42 @@ class MethodHandler(private val scope: CoroutineScope) : FlutterPlugin,
         channel?.setMethodCallHandler(null)
     }
 
+    // The probe must neither alter an existing tunnel nor count a response
+    // obtained over a different VPN as proof that this server works.
+    private fun probePersonalServer(config: String): Long {
+        fun idle() = when (VpnSessionSnapshotCoordinator.current().phase) {
+            VpnSessionPhase.IDLE, VpnSessionPhase.DISCONNECTED, VpnSessionPhase.FAILED ->
+                MainActivity.instance.serviceStatus.value == Status.Stopped
+            else -> false
+        }
+        if (!idle()) return -2L
+        val generation = VpnSessionCoordinator.current()
+        val connectivity = Application.connectivity
+        val network = connectivity.activeNetwork ?: return -1L
+        val caps = connectivity.getNetworkCapabilities(network) ?: return -1L
+        if (caps.hasTransport(NetworkCapabilities.TRANSPORT_VPN)) return -2L
+        val elapsed = Libbox.probePersonalServer(config)
+        if (!idle() || generation != VpnSessionCoordinator.current()) return -2L
+        return if (network == connectivity.activeNetwork) elapsed else -1L
+    }
+
     override fun onMethodCall(call: MethodCall, result: MethodChannel.Result) {
         when (call.method) {
             Trigger.GetPackageName.method -> result.success(Application.application.packageName)
+
+            Trigger.ProbePersonalServer.method -> {
+                val config = call.arguments as? String
+                if (config.isNullOrBlank() || config.length > 262144) {
+                    result.success(-3L)
+                    return
+                }
+                scope.launch {
+                    val elapsed = withContext(Dispatchers.IO) {
+                        runCatching { probePersonalServer(config) }.getOrDefault(-3L)
+                    }
+                    result.success(elapsed)
+                }
+            }
 
             Trigger.AddGrpcClientPublicKey.method -> {
                 scope.launch {

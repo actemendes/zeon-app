@@ -10,6 +10,7 @@ import 'package:zeon/features/profile/data/profile_data_providers.dart';
 import 'package:zeon/features/profile/data/subscription_url_policy.dart';
 import 'package:zeon/features/profile/model/profile_entity.dart';
 import 'package:zeon/features/profile/notifier/active_profile_notifier.dart';
+import 'package:zeon/features/profile/personal/personal_outbound_guard.dart';
 import 'package:zeon/features/profile/personal/personal_profile.dart';
 import 'package:zeon/features/profile/personal/personal_server.dart';
 import 'package:zeon/features/proxy/data/proxy_selection_persistence.dart';
@@ -247,6 +248,9 @@ class PersonalServersService {
               (o['detour'] ?? '') != '',
         )) {
       throw const FormatException('Ядро распознало не все серверы. Проверьте параметры каждого сервера.');
+    }
+    for (var i = 0; i < nodes.length; i++) {
+      verifyPersonalOutbound(servers[i], nodes[i]);
     }
     return [
       for (var i = 0; i < nodes.length; i++) {...nodes[i], 'tag': personalServerTag(servers[i].name)},
