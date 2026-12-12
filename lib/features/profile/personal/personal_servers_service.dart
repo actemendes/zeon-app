@@ -14,8 +14,14 @@ import 'package:zeon/zeoncore/zeon_core_service_provider.dart';
 
 final personalServiceProvider = Provider(PersonalServersService.new);
 
-final personalServersProvider = FutureProvider.autoDispose<List<PersonalServer>>((ref) {
-  return ref.watch(personalServiceProvider).read();
+// Read directly from storage. The editor invalidates this list after a
+// successful write, so the list must not depend on the editor itself.
+final personalServersProvider = FutureProvider.autoDispose<List<PersonalServer>>((ref) async {
+  if (kIsWeb) return const [];
+  final store = ref.watch(profileConfigStoreProvider);
+  await ref.watch(profileRepositoryProvider.future);
+  final saved = await store.readPersonal();
+  return [for (final source in saved.sources) PersonalServer.parse(source).single];
 });
 
 List<PersonalServer> mergePersonalServers(
@@ -59,12 +65,6 @@ class PersonalServersService {
 
   final Ref ref;
   bool _busy = false;
-
-  Future<List<PersonalServer>> read() async {
-    await ref.read(profileRepositoryProvider.future);
-    final saved = await ref.read(profileConfigStoreProvider).readPersonal();
-    return [for (final source in saved.sources) PersonalServer.parse(source).single];
-  }
 
   Future<List<Map<String, dynamic>>> _validatedOutbounds(List<PersonalServer> servers) async {
     if (servers.isEmpty) return const [];
@@ -126,13 +126,18 @@ class PersonalServersService {
         if (active != null) await store.refreshRuntimeConnectionFileIfExists(active.id);
         rethrow;
       }
-      final selection = ProxySelectionPersistence(ref.read(sharedPreferencesProvider).requireValue);
-      await selection.clearRemovedPersonalSelection(
-        next.map((s) => personalServerTag(s.name)),
-        renamedFrom: editedIndex == null ? null : personalServerTag(previous[editedIndex].name),
-        renamedTo: editedIndex == null ? null : personalServerTag(next[editedIndex].name),
-      );
-      ref.invalidate(personalServersProvider);
+      try {
+        if (next.length < previous.length || editedIndex != null) {
+          final selection = ProxySelectionPersistence(ref.read(sharedPreferencesProvider).requireValue);
+          await selection.clearRemovedPersonalSelection(
+            next.map((s) => personalServerTag(s.name)),
+            renamedFrom: editedIndex == null ? null : personalServerTag(previous[editedIndex].name),
+            renamedTo: editedIndex == null ? null : personalServerTag(next[editedIndex].name),
+          );
+        }
+      } finally {
+        ref.invalidate(personalServersProvider);
+      }
       if (active != null && ref.read(activeProfileProvider).valueOrNull?.id == active.id) {
         await ref.read(connectionNotifierProvider.notifier).restartForConfigChange(active);
       }

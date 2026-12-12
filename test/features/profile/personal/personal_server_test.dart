@@ -23,6 +23,39 @@ const _xray = {
 };
 
 void main() {
+  test('imports a sing-box Reality export without its temporary tag index', () {
+    final node = {
+      ..._singBox,
+      'tag': 'Home § 0',
+      'flow': 'xtls-rprx-vision',
+      'packet_encoding': 'xudp',
+      'tls': {
+        'enabled': true,
+        'server_name': 'front.example',
+        'utls': {'enabled': true, 'fingerprint': 'chrome'},
+        'reality': {
+          'enabled': true,
+          'public_key': base64UrlEncode(List.filled(32, 1)).replaceAll('=', ''),
+          'short_id': 'abcd',
+        },
+      },
+    };
+    final server = PersonalServer.parse(
+      jsonEncode({
+        'outbounds': [node],
+      }),
+    ).single;
+    expect(server.name, 'Home');
+    final query = Uri.parse(server.coreInput).queryParameters;
+    expect(query['security'], 'reality');
+    expect(query['fp'], 'chrome');
+    expect(query['flow'], 'xtls-rprx-vision');
+    expect(query['packetencoding'], 'xudp');
+    expect(query['sid'], 'abcd');
+    expect(query['sni'], 'front.example');
+    expect(() => PersonalServer.parse(jsonEncode({...node, 'tag': 'Home §hide§ § 0'})), throwsFormatException);
+  });
+
   test('accepts a multiline paste and preserves encoded labels across edits and reloads', () {
     final servers = PersonalServer.parse('  $_link#%D0%A0%D0%A4%20%231\r\n\r\nvless://$_uuid@[2001:db8::1]:8443\n');
     expect(servers.map((s) => s.name), ['РФ #1', '2001:db8::1']);

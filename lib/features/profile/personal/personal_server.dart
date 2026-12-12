@@ -58,13 +58,18 @@ final class PersonalServer {
             if (const {'blackhole', 'freedom', 'dns', 'direct', 'block', 'selector', 'urltest'}.contains(protocol)) {
               continue;
             }
-            final label = root['remarks'] ?? root['name'] ?? node['tag'];
+            // ray2sing exports a transient numeric index after the display
+            // name. Strip only that suffix, never selectors such as §hide§.
+            final label = ((root['remarks'] ?? root['name'] ?? node['tag']) as String?)?.trim().replaceFirst(
+              RegExp(r'\s+§\s*[0-9]+$'),
+              '',
+            );
             _checkFields(node);
             if (node['type'] != null) {
-              add(PersonalServer._singBox(node, label as String?));
+              add(PersonalServer._singBox(node, label));
             } else {
               for (final leaf in _splitPeers(node)) {
-                add(PersonalServer._xray(leaf, label as String?));
+                add(PersonalServer._xray(leaf, label));
               }
             }
           }
