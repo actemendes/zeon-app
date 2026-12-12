@@ -8,9 +8,19 @@ import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:path/path.dart' as p;
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:zeon/core/security/secure_storage_mutex.dart';
+import 'package:zeon/features/mobile/data/mobile_conn_link_import_service.dart';
+import 'package:zeon/features/mobile/data/stable_device_id_service.dart';
 import 'package:zeon/features/profile/data/profile_path_resolver.dart';
 import 'package:zeon/features/profile/personal/personal_profile.dart';
 import 'package:zeon/utils/custom_loggers.dart';
+
+ManagedPersonalScope? managedPersonalScope(SharedPreferences preferences) {
+  final userId = int.tryParse(preferences.getString(MobileConnLinkImportService.prefUserId) ?? '');
+  final deviceId = preferences.getString(StableDeviceIdService.prefDeviceId) ?? '';
+  final profileId = preferences.getString(MobileConnLinkImportService.prefManagedProfileId) ?? '';
+  if (userId == null || userId <= 0 || deviceId.isEmpty || profileId.isEmpty) return null;
+  return (userId: userId, deviceId: deviceId, profileId: profileId);
+}
 
 class ProfileConfigStoreException implements Exception {
   ProfileConfigStoreException(this.message, [this.cause]);
@@ -136,6 +146,51 @@ class ProfileConfigStore with InfraLogger {
   Future<void> writePersonal(PersonalBundle bundle) =>
       _write(_personalId, jsonEncode({'sources': bundle.sources, 'outbounds': bundle.outbounds}), replace: true);
 
+  // A single replaceable cache of the service's verified leaves. Its scope is
+  // authenticated inside the encrypted payload. No editable inputs live here.
+  static const _managedPersonalId = 'managed-personal-servers-v1';
+
+  Future<bool> hasManagedPersonalCache() => _pathResolver.encryptedFile(_managedPersonalId).exists();
+
+  Future<ManagedPersonalBundle?> readManagedPersonal(ManagedPersonalScope scope) async {
+    if (scope != managedPersonalScope(_preferences)) return null;
+    final file = _pathResolver.encryptedFile(_managedPersonalId);
+    if (!await file.exists()) return null;
+    try {
+      final data = jsonDecode(await _decryptFile(file)) as Map<String, dynamic>;
+      if (scope != managedPersonalScope(_preferences) ||
+          data['user'] != scope.userId ||
+          data['device'] != scope.deviceId ||
+          data['profile'] != scope.profileId) {
+        return null;
+      }
+      return (
+        revision: data['revision'] as String,
+        outbounds: List<Map<String, dynamic>>.from(data['outbounds'] as List),
+      );
+    } catch (_) {
+      // Rebuild from the next authorized snapshot. A damaged optional cache
+      // must not block the regular subscription or the user's own servers.
+      loggy.warning('managed personal server cache unavailable');
+      return null;
+    }
+  }
+
+  Future<void> writeManagedPersonal(ManagedPersonalScope scope, ManagedPersonalBundle bundle) async {
+    if (scope != managedPersonalScope(_preferences)) throw StateError('Personal server owner changed');
+    await _write(
+      _managedPersonalId,
+      jsonEncode({
+        'user': scope.userId,
+        'device': scope.deviceId,
+        'profile': scope.profileId,
+        'revision': bundle.revision,
+        'outbounds': bundle.outbounds,
+      }),
+      replace: true,
+    );
+  }
+
   Future<void> _write(String profileId, String plaintext, {bool replace = false}) async {
     final keyBytes = await _getOrCreateKeyBytes();
     final nonce = _randomBytes(_nonceLength);
@@ -201,11 +256,27 @@ class ProfileConfigStore with InfraLogger {
     return file;
   }
 
-  Future<File> createRuntimeConnectionFile(String profileId, {String? content}) async {
+  // A subscription refresh and a service revocation can finish together.
+  // Serialize their read/merge/write so an older merge cannot win the race.
+  Future<void> _runtimeWrite = Future<void>.value();
+
+  Future<File> createRuntimeConnectionFile(String profileId, {String? content}) {
+    final file = _runtimeWrite.then((_) => _createRuntimeConnectionFile(profileId, content));
+    _runtimeWrite = file.then<void>((_) {}, onError: (Object _) {});
+    return file;
+  }
+
+  Future<File> _createRuntimeConnectionFile(String profileId, String? content) async {
     final base = content ?? await read(profileId);
-    final plaintext = withPersonalServers(base, (await readPersonal()).outbounds);
+    final personal = await readPersonal();
+    final scope = managedPersonalScope(_preferences);
+    final managed = scope != null && scope.profileId == profileId ? await readManagedPersonal(scope) : null;
     final file = _pathResolver.runtimeConnectionFile(profileId);
     await file.parent.create(recursive: true);
+    final plaintext = withPersonalServers(base, [
+      ...personal.outbounds,
+      if (managed != null && scope == managedPersonalScope(_preferences)) ...managed.outbounds,
+    ]);
     await file.writeAsString(plaintext, flush: true);
     await _restrictOwnerOnly(file);
     return file;

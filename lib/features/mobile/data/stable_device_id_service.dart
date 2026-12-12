@@ -18,7 +18,7 @@ class StableDeviceIdService {
             ),
           );
 
-  static const _prefKeyDeviceId = "mobile_auto_import_device_id";
+  static const prefDeviceId = "mobile_auto_import_device_id";
   static const _secureKeyDeviceId = "stable_device_id_v1";
   static const _platformChannel = MethodChannel("com.zeon.app/platform");
 
@@ -26,31 +26,31 @@ class StableDeviceIdService {
   final FlutterSecureStorage _secureStorage;
 
   Future<String> getOrCreate() async {
-    final stored = _preferences.getString(_prefKeyDeviceId);
+    final stored = _preferences.getString(prefDeviceId);
     if (stored != null && stored.isNotEmpty) return stored;
 
     final nativeStable = await _readNativeStableId();
     if (nativeStable != null && nativeStable.isNotEmpty) {
-      await _preferences.setString(_prefKeyDeviceId, nativeStable);
+      await _preferences.setString(prefDeviceId, nativeStable);
       await _tryWriteSecure(nativeStable);
       return nativeStable;
     }
 
     final secureStored = await _tryReadSecure();
     if (secureStored != null && secureStored.isNotEmpty) {
-      await _preferences.setString(_prefKeyDeviceId, secureStored);
+      await _preferences.setString(prefDeviceId, secureStored);
       return secureStored;
     }
 
     final generated = "${_platformPrefix()}_${const Uuid().v4().replaceAll('-', '')}";
-    await _preferences.setString(_prefKeyDeviceId, generated);
+    await _preferences.setString(prefDeviceId, generated);
     await _tryWriteSecure(generated);
     return generated;
   }
 
   Future<String> rotateForRebind() async {
     final generated = "${_platformPrefix()}_${const Uuid().v4().replaceAll('-', '')}";
-    await _preferences.setString(_prefKeyDeviceId, generated);
+    await _preferences.setString(prefDeviceId, generated);
     await _tryWriteSecure(generated);
     return generated;
   }

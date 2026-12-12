@@ -26,7 +26,9 @@ class ProxyServerIcon extends StatelessWidget {
     final label = auto
         ? displayNameFromRealOutbound(proxy.groupSelectedTagDisplay) ?? extractRealOutboundTag(proxy.tagDisplay)
         : proxy.tagDisplay;
-    return (tag.isEmpty || tag == label) && (label?.startsWith(personalServerPrefix) ?? false);
+    return (tag.isEmpty || tag == label) &&
+        label != null &&
+        (label.startsWith(personalServerPrefix) || label.startsWith(managedPersonalServerPrefix));
   }
 
   @override

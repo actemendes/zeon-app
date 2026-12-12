@@ -36,6 +36,11 @@ class HomePersonalSelection extends AutoDisposeNotifier<bool> {
     }
     if (live != null && isPersonalServerTag(live)) return true;
     final selected = live ?? _offlineChoice();
+    if (selected != null && selected.startsWith(managedPersonalServerPrefix)) {
+      final name = selected.substring(managedPersonalServerPrefix.length).split('§').first.trim();
+      final managed = ref.watch(managedPersonalServersProvider);
+      return managed.valueOrNull?.any((server) => server.name == name) ?? managed.isLoading;
+    }
     if (selected == null || !selected.startsWith(personalServerPrefix)) return false;
 
     // Native labels omit the private suffix. A cached selector may also

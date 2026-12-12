@@ -5,9 +5,11 @@ import 'package:zeon/core/notification/in_app_notification_controller.dart';
 import 'package:zeon/core/router/dialog/dialog_notifier.dart';
 import 'package:zeon/core/router/dialog/widgets/zeon_dialog.dart';
 import 'package:zeon/features/connection/notifier/connection_notifier.dart';
+import 'package:zeon/features/profile/personal/personal_api.dart';
 import 'package:zeon/features/profile/personal/personal_profile.dart';
 import 'package:zeon/features/profile/personal/personal_server.dart';
 import 'package:zeon/features/profile/personal/personal_servers_service.dart';
+import 'package:zeon/features/profile/personal/personal_sync.dart';
 import 'package:zeon/features/settings/widget/settings_surface.dart';
 import 'package:zeon/utils/alerts.dart';
 
@@ -30,6 +32,22 @@ class PersonalServersPage extends ConsumerStatefulWidget {
 class _PersonalServersPageState extends ConsumerState<PersonalServersPage> {
   bool _busy = false;
   String? _error;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _refresh();
+    });
+  }
+
+  Future<void> _refresh() async {
+    try {
+      await ref.read(personalSyncProvider.notifier).refresh();
+    } catch (_) {
+      if (mounted) const CustomToast.error('Не удалось обновить личный профиль.').show(context);
+    }
+  }
 
   Future<void> _open(List<PersonalServer> servers, {int? index, bool manual = false}) async {
     if (_busy) return;
@@ -94,20 +112,67 @@ class _PersonalServersPageState extends ConsumerState<PersonalServersPage> {
   @override
   Widget build(BuildContext context) {
     final items = ref.watch(personalServersProvider);
+    final sync = ref.watch(personalSyncProvider);
+    final requests = sync.requests.where((request) => request.expiresAt.isAfter(DateTime.now())).toList();
     final switching = ref.watch(connectionNotifierProvider.select((s) => s.valueOrNull?.isSwitching ?? false));
     final theme = Theme.of(context);
     final cs = theme.colorScheme;
+    Widget list({required List<Widget> children}) => SettingsList(
+      children: [
+        if (sync.error case final error?) SettingsHint(message: error),
+        if (requests.isNotEmpty)
+          SettingsGroup(
+            title: 'Запросы поддержки ZEON',
+            children: [
+              for (final request in requests)
+                SettingsTile(
+                  key: ValueKey(request.id),
+                  leading: const Icon(Icons.support_agent_rounded),
+                  title: Text(switch (request.action) {
+                    SupportAction.list => 'Поделиться списком серверов',
+                    SupportAction.delete => 'Удалить сервер',
+                    SupportAction.add => 'Добавить сервер',
+                  }),
+                  subtitle: Text('До ${TimeOfDay.fromDateTime(request.expiresAt.toLocal()).format(context)}'),
+                  enabled: !_busy && !sync.busy,
+                  onTap: () => showZeonDialog<void>(context, _SupportSheet(request: request)),
+                ),
+            ],
+          ),
+        ...children,
+        if (sync.managedNames.isNotEmpty) ...[
+          if (items.valueOrNull?.isNotEmpty != true) const SizedBox(height: 20),
+          SettingsGroup(
+            title: 'По услуге ZEON',
+            children: [
+              for (final name in sync.managedNames)
+                SettingsTile(leading: const Icon(Icons.verified_outlined), title: Text(name)),
+            ],
+          ),
+        ],
+      ],
+    );
     return Scaffold(
-      appBar: AppBar(centerTitle: false, title: const Text(personalProfileName)),
+      appBar: AppBar(
+        centerTitle: false,
+        title: const Text(personalProfileName),
+        actions: [
+          IconButton(
+            tooltip: 'Обновить личный профиль',
+            icon: sync.busy ? _spinner : const Icon(Icons.refresh_rounded),
+            onPressed: _busy || sync.busy ? null : _refresh,
+          ),
+        ],
+      ),
       body: items.when(
         loading: () => const Center(child: CircularProgressIndicator()),
-        error: (_, _) => SettingsList(
+        error: (_, _) => list(
           children: [
             const SettingsHint(message: 'Не удалось открыть список серверов.'),
             OutlinedButton(onPressed: () => ref.invalidate(personalServersProvider), child: const Text('Повторить')),
           ],
         ),
-        data: (servers) => SettingsList(
+        data: (servers) => list(
           children: [
             Material(
               borderRadius: BorderRadius.circular(20),
@@ -200,6 +265,142 @@ class _InlineError extends StatelessWidget {
       ),
     ),
   );
+}
+
+/// Dismissing the sheet never grants access. Approval is bound to the exact
+/// preview shown here, so the next request always requires another decision.
+class _SupportSheet extends ConsumerStatefulWidget {
+  const _SupportSheet({required this.request});
+  final SupportRequest request;
+
+  @override
+  ConsumerState<_SupportSheet> createState() => _SupportSheetState();
+}
+
+class _SupportSheetState extends ConsumerState<_SupportSheet> {
+  SupportPreview? _preview;
+  String? _error;
+  bool _saving = false;
+
+  String _message(Object error, String fallback) =>
+      error is FormatException && error.message.isNotEmpty ? error.message : fallback;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) async {
+      if (!mounted) return;
+      try {
+        final preview = await ref.read(personalSyncProvider.notifier).preview(widget.request);
+        if (mounted) setState(() => _preview = preview);
+      } catch (error) {
+        if (mounted) setState(() => _error = _message(error, 'Не удалось проверить запрос.'));
+      }
+    });
+  }
+
+  Future<void> _decide({SupportPreview? approval}) async {
+    if (_saving) return;
+    setState(() => _saving = true);
+    try {
+      await ref.read(personalSyncProvider.notifier).decide(widget.request, approval: approval);
+    } catch (error) {
+      if (mounted) {
+        setState(() {
+          _saving = false;
+          _error = _message(error, 'Не удалось выполнить запрос. Попробуйте ещё раз.');
+        });
+      }
+      return;
+    }
+    if (!mounted) return;
+    final message = approval == null
+        ? 'Запрос отклонён'
+        : switch (widget.request.action) {
+            SupportAction.list => 'Список отправлен',
+            SupportAction.add => 'Сервер добавлен',
+            SupportAction.delete => 'Сервер удалён',
+          };
+    ref.read(inAppNotificationControllerProvider).showSuccessToast(message);
+    Navigator.of(context).pop();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final request = widget.request;
+    final sync = ref.watch(personalSyncProvider);
+    final active = request.expiresAt.isAfter(DateTime.now()) && sync.requests.any(request.matches);
+    final preview = _preview;
+    final status = ref.watch(connectionNotifierProvider).valueOrNull;
+    final modifies = request.action != SupportAction.list;
+    final switching = modifies && (status?.isSwitching ?? false);
+    final (title, action, explanation) = switch (request.action) {
+      SupportAction.list => (
+        'Отправить список?',
+        'Отправить',
+        preview?.servers.isEmpty == true
+            ? 'Поддержка ZEON увидит, что список личных серверов на этом устройстве пуст.'
+            : 'Поддержка ZEON один раз получит названия, адреса, протоколы и служебные ID этих серверов. '
+                  'Ключи останутся на устройстве.',
+      ),
+      SupportAction.delete => (
+        'Удалить сервер?',
+        'Удалить',
+        'Поддержка ZEON предлагает удалить сервер с этого устройства.',
+      ),
+      SupportAction.add => (
+        'Добавить сервер?',
+        'Добавить',
+        'Поддержка ZEON предлагает добавить сервер на это устройство.',
+      ),
+    };
+    return ZeonDialog(
+      icon: const Icon(Icons.support_agent_rounded),
+      title: Text(title),
+      canDismiss: !_saving,
+      primaryAction: request.action != SupportAction.delete,
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          if (_saving)
+            const Center(child: _spinner)
+          else if (!active)
+            Text(_error ?? 'Запрос больше не действует.')
+          else ...[
+            if (preview != null) ...[
+              Text(explanation),
+              for (final server in preview.servers) ...[
+                const SizedBox(height: 12),
+                Text(server.name, style: Theme.of(context).textTheme.titleMedium),
+                Text('${server.protocol.toUpperCase()} · ${_address(server)}', textDirection: TextDirection.ltr),
+              ],
+              if (switching)
+                const Text('Дождитесь переключения VPN.')
+              else if (modifies && (status?.isConnected ?? false))
+                const Text('VPN переподключится.'),
+            ] else if (_error == null)
+              const Center(child: _spinner),
+          ],
+          if (active && _error != null && !_saving) _InlineError(_error!),
+        ],
+      ),
+      actions: active || _saving
+          ? [
+              TextButton(onPressed: _saving || sync.busy ? null : () => _decide(), child: const Text('Отклонить')),
+              TextButton(
+                style: request.action == SupportAction.delete
+                    ? TextButton.styleFrom(foregroundColor: Theme.of(context).colorScheme.error)
+                    : null,
+                onPressed: _saving || sync.busy || switching || preview == null
+                    ? null
+                    : () => _decide(approval: preview),
+                child: Text(action),
+              ),
+            ]
+          : [TextButton(onPressed: () => Navigator.of(context).pop(), child: const Text('Закрыть'))],
+    );
+  }
 }
 
 enum _Step { input, review, rename }

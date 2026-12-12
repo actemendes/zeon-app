@@ -4,9 +4,17 @@ const personalProfileName = 'Личный профиль';
 const personalServerPrefix = 'Личный · ';
 const personalServerSuffix = ' §personal';
 String personalServerTag(String name) => '$personalServerPrefix$name$personalServerSuffix';
-bool isPersonalServerTag(String tag) => tag.startsWith(personalServerPrefix) && tag.endsWith(personalServerSuffix);
+const managedPersonalServerPrefix = 'Личный ZEON · ';
+String managedPersonalServerTag(String name, String id) => '$managedPersonalServerPrefix$name §service:$id';
+bool isManagedPersonalServerTag(String tag) =>
+    tag.startsWith(managedPersonalServerPrefix) && tag.contains(' §service:');
+bool isPersonalServerTag(String tag) =>
+    (tag.startsWith(personalServerPrefix) && tag.endsWith(personalServerSuffix)) || isManagedPersonalServerTag(tag);
 
 typedef PersonalBundle = ({List<String> sources, List<Map<String, dynamic>> outbounds});
+typedef ManagedPersonalScope = ({int userId, String deviceId, String profileId});
+typedef ManagedPersonalBundle = ({String revision, List<Map<String, dynamic>> outbounds});
+typedef ManagedPersonalServer = ({String name, String host, int port, String protocol, String tag});
 
 String withPersonalServers(String base, List<Map<String, dynamic>> personal) {
   if (personal.isEmpty) return base;
@@ -21,7 +29,7 @@ String withPersonalServers(String base, List<Map<String, dynamic>> personal) {
     final label = node['tag'] as String;
     var tag = label;
     for (var n = 2; !occupied.add(tag.toLowerCase()); n++) {
-      tag = '${label.split('§').first.trim()} ($n)$personalServerSuffix';
+      tag = '${label.split('§').first.trim()} ($n) ${label.substring(label.indexOf('§'))}';
     }
     outbounds.add({...node, 'tag': tag});
   }

@@ -30,7 +30,9 @@ import 'package:zeon/features/app_update/notifier/app_update_notifier.dart';
 import 'package:zeon/features/connection/widget/connection_wrapper.dart';
 import 'package:zeon/features/notifications/data/notification_data_providers.dart';
 import 'package:zeon/features/per_app_proxy/overview/per_app_proxy_service_notifier.dart';
+import 'package:zeon/features/profile/notifier/active_profile_notifier.dart';
 import 'package:zeon/features/profile/notifier/profiles_update_notifier.dart';
+import 'package:zeon/features/profile/personal/personal_sync.dart';
 import 'package:zeon/features/proxy/active/active_proxy_notifier.dart';
 import 'package:zeon/features/shortcut/shortcut_wrapper.dart';
 import 'package:zeon/features/system_tray/notifier/system_tray_notifier.dart';
@@ -167,6 +169,23 @@ class _AppContent extends HookConsumerWidget with WidgetsBindingObserver, PresLo
 
   void setupStateListener(WidgetRef ref) {
     final appLifecycleState = useAppLifecycleState();
+
+    // Keep the service pool current while ZEON is visible. No background
+    // service or open port is required. Profile changes also cover renewals.
+    final visible = !kIsWeb && (appLifecycleState == null || appLifecycleState == AppLifecycleState.resumed);
+    void syncPersonal() {
+      if (ref.context.mounted) unawaited(ref.read(personalSyncProvider.notifier).refresh());
+    }
+
+    ref.listen(activeProfileProvider, (previous, next) {
+      if (visible && next.hasValue) scheduleMicrotask(syncPersonal);
+    });
+    useEffect(() {
+      if (!visible) return null;
+      scheduleMicrotask(syncPersonal);
+      final poll = Timer.periodic(const Duration(seconds: 90), (_) => syncPersonal());
+      return poll.cancel;
+    }, [visible]);
 
     useEffect(() {
       loggy.info("current app state");

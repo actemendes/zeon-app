@@ -60,9 +60,11 @@ class ProxySelectionPersistence {
     Iterable<String> validTags, {
     String? renamedFrom,
     String? renamedTo,
+    bool managed = false,
   }) async {
     final pending = await readPendingFresh();
     if (pending == null || pending.groupTag != 'select' || !isPersonalServerTag(pending.outboundTag)) return;
+    if (isManagedPersonalServerTag(pending.outboundTag) != managed) return;
     if (validTags.contains(pending.outboundTag)) return;
     if (pending.outboundTag == renamedFrom && renamedTo != null && validTags.contains(renamedTo)) {
       await stage(PendingProxySelection(groupTag: pending.groupTag, outboundTag: renamedTo));

@@ -21,6 +21,7 @@ import 'package:zeon/features/profile/data/profile_name_parser.dart';
 import 'package:zeon/features/profile/data/profile_repository.dart';
 import 'package:zeon/features/profile/model/profile_entity.dart';
 import 'package:zeon/features/profile/model/profile_sort_enum.dart';
+import 'package:zeon/features/profile/personal/personal_sync.dart';
 import 'package:zeon/utils/custom_loggers.dart';
 import 'package:zeon/utils/link_parsers.dart';
 
@@ -30,7 +31,10 @@ final mobileConnLinkImportServiceProvider = Provider<MobileConnLinkImportService
     profileRepository: ref.read(profileRepositoryProvider).requireValue,
     profileDataSource: ref.read(profileDataSourceProvider),
     preferences: ref.read(sharedPreferencesProvider).requireValue,
-    onIdentityReady: () => ref.read(homeTipProvider.notifier).refresh(),
+    onIdentityReady: () async {
+      await ref.read(homeTipProvider.notifier).refresh();
+      await ref.read(personalSyncProvider.notifier).refresh();
+    },
   );
 });
 

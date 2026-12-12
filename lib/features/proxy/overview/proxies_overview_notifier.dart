@@ -92,7 +92,9 @@ class ProxiesOverviewNotifier extends _$ProxiesOverviewNotifier with AppLogger {
         loggy.warning('personal server list unavailable for offline preview');
       }
       if (disposed) return;
-      final preview = _offlineGroup(cached, servers ?? const [], persistence.readPending());
+      final managed = await ref.watch(managedPersonalServersProvider.future);
+      if (disposed) return;
+      final preview = _offlineGroup(cached, servers ?? const [], managed, persistence.readPending());
       if (preview == null) {
         if (servers != null && cached != null) await persistence.clearGroupSnapshot();
         throw const ServiceNotRunning();
@@ -150,7 +152,12 @@ class ProxiesOverviewNotifier extends _$ProxiesOverviewNotifier with AppLogger {
     });
   }
 
-  OutboundGroup? _offlineGroup(OutboundGroup? cached, List<PersonalServer> servers, PendingProxySelection? pending) {
+  OutboundGroup? _offlineGroup(
+    OutboundGroup? cached,
+    List<PersonalServer> servers,
+    List<ManagedPersonalServer> managed,
+    PendingProxySelection? pending,
+  ) {
     // The core's main selector is always 'select'. Before its first snapshot
     // only real saved endpoints can be staged; don't invent an Auto group.
     final group = cached == null || cached.tag.isEmpty
@@ -158,13 +165,16 @@ class ProxiesOverviewNotifier extends _$ProxiesOverviewNotifier with AppLogger {
         : (OutboundGroup()..mergeFromMessage(cached));
     if (group.tag != 'select') return group;
     group.items.removeWhere((item) => isPersonalServerTag(item.tag));
-    for (final server in servers) {
+    for (final server in [
+      for (final item in servers) (tag: personalServerTag(item.name), protocol: item.protocol),
+      for (final item in managed) (tag: item.tag, protocol: item.protocol),
+    ]) {
       // A replacement can keep the original name. Never pass the previous
       // endpoint's latency, address or health on to its replacement.
       group.items.add(
         OutboundInfo(
-          tag: personalServerTag(server.name),
-          tagDisplay: '$personalServerPrefix${server.name}',
+          tag: server.tag,
+          tagDisplay: server.tag.split('§').first.trim(),
           type: server.protocol,
           isVisible: true,
           urlTestStatus: 'not_tested',
