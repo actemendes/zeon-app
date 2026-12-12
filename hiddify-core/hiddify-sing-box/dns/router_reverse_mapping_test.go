@@ -12,6 +12,34 @@ import (
 	mDNS "github.com/miekg/dns"
 )
 
+func TestResetNetworkForgetsCachedDNSAndReverseMapping(t *testing.T) {
+	client := NewClient(ClientOptions{DisableExpire: true})
+	router := &Router{
+		client:    client,
+		transport: &TransportManager{},
+		dnsReverseMapping: common.Must1(
+			freelru.NewSharded[netip.Addr, string](16, maphash.NewHasher[netip.Addr]().Hash32),
+		),
+	}
+	addr := netip.MustParseAddr("203.0.113.9")
+	question := mDNS.Question{Name: "edge.example.", Qtype: mDNS.TypeA, Qclass: mDNS.ClassINET}
+	client.cache.Add(question, new(mDNS.Msg))
+	router.dnsReverseMapping.Add(addr, "edge.example")
+
+	router.ResetNetwork()
+
+	if _, ok := client.cache.Get(question); ok {
+		t.Fatal("DNS answer survived network reset")
+	}
+	if _, ok := router.LookupReverseMapping(addr); ok {
+		t.Fatal("stale reverse mapping survived network reset")
+	}
+	router.dnsReverseMapping.Add(addr, "other.example")
+	if name, ok := router.LookupReverseMapping(addr); !ok || name != "other.example" {
+		t.Fatal("reverse mapping did not recover on new network")
+	}
+}
+
 func TestReverseMappingPreservesOriginalQuestionAcrossCNAME(t *testing.T) {
 	router := &Router{
 		dnsReverseMapping: common.Must1(

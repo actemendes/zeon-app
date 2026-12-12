@@ -532,6 +532,11 @@ func (r *Router) LookupReverseMapping(ip netip.Addr) (string, bool) {
 }
 
 func (r *Router) ResetNetwork() {
+	// A new underlay may reuse an IP for a different domain. Do not apply a
+	// previous network's domain routing decision to that address.
+	if r.dnsReverseMapping != nil {
+		r.dnsReverseMapping.Purge()
+	}
 	r.ClearCache()
 	for _, transport := range r.transport.Transports() {
 		transport.Reset()
