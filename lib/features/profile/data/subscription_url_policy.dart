@@ -1,6 +1,26 @@
 const legacyZeonProfileHost = "130.49.151.173";
 const canonicalZeonProfileHost = "api.zeon-vps.online";
 
+final _zeonSubscriptionHosts = <String>{
+  canonicalZeonProfileHost,
+  legacyZeonProfileHost,
+  "zeon-vps.link",
+  "ok24-server.com",
+  "www.ok24-server.com",
+  if (Uri.tryParse(const String.fromEnvironment("mobile_api_base_url"))?.host case final host? when host.isNotEmpty)
+    host,
+};
+
+/// Identifies saved ZEON subscriptions for account UI, independent of the
+/// display name, expiry, URL fragment, and any provider-supplied metadata.
+bool isZeonSubscriptionUrl(String? rawUrl) {
+  final uri = Uri.tryParse(rawUrl?.trim() ?? "");
+  return uri != null &&
+      (uri.scheme == "https" || uri.scheme == "http") &&
+      uri.userInfo.isEmpty &&
+      _zeonSubscriptionHosts.contains(uri.host);
+}
+
 /// Migrates only ZEON's known pre-domain profile origin.
 ///
 /// URI replacement preserves the original scheme, explicit port, path, query,

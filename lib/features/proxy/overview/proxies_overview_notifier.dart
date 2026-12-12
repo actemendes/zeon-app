@@ -8,6 +8,10 @@ import 'package:zeon/core/localization/translations.dart';
 import 'package:zeon/core/preferences/preferences_provider.dart';
 import 'package:zeon/core/utils/preferences_utils.dart';
 import 'package:zeon/features/connection/notifier/connection_notifier.dart';
+import 'package:zeon/features/home/notifier/home_personal_selection_provider.dart';
+import 'package:zeon/features/profile/personal/personal_profile.dart';
+import 'package:zeon/features/profile/personal/personal_server.dart';
+import 'package:zeon/features/profile/personal/personal_servers_service.dart';
 import 'package:zeon/features/proxy/data/proxy_data_providers.dart';
 import 'package:zeon/features/proxy/data/proxy_selection_persistence.dart';
 import 'package:zeon/features/proxy/model/proxy_display_name.dart';
@@ -71,16 +75,36 @@ class ProxiesOverviewNotifier extends _$ProxiesOverviewNotifier with AppLogger {
     ref.disposeDelay(const Duration(seconds: 15));
     ref.watch(coreRestartSignalProvider);
     final serviceRunning = await ref.watch(serviceRunningProvider.future);
-    if (!serviceRunning) {
-      final cached = _lastGoodGroup ?? _selectionPersistence.readGroupSnapshot();
-      if (cached != null) {
-        _lastGoodGroup = OutboundGroup()..mergeFromMessage(cached);
-        yield OutboundGroup()..mergeFromMessage(cached);
-        return;
-      }
-      throw const ServiceNotRunning();
-    }
     final sortBy = ref.watch(proxiesSortNotifierProvider);
+    if (!serviceRunning) {
+      final persistence = _selectionPersistence;
+      final cached = _lastGoodGroup ?? persistence.readGroupSnapshot();
+      // Offline previews must never become a fallback for the live stream.
+      _lastGoodGroup = null;
+      var disposed = false;
+      ref.onDispose(() => disposed = true);
+      List<PersonalServer>? servers;
+      try {
+        servers = await ref.watch(personalServersProvider.future);
+      } catch (_) {
+        // Keep ZEON available without trusting obsolete personal rows or
+        // overwriting a good snapshot during a temporary storage failure.
+        loggy.warning('personal server list unavailable for offline preview');
+      }
+      if (disposed) return;
+      final preview = _offlineGroup(cached, servers ?? const [], persistence.readPending());
+      if (preview == null) {
+        if (servers != null && cached != null) await persistence.clearGroupSnapshot();
+        throw const ServiceNotRunning();
+      }
+      final sorted = await _sortOutbounds(preview, sortBy, SystemInfo.create());
+      if (disposed) return;
+      if (servers != null && cached != null && sorted != null && sorted != cached) {
+        await persistence.writeGroupSnapshot(sorted);
+      }
+      yield sorted;
+      return;
+    }
     final statsStream = ref
         .watch(statsRepositoryProvider)
         .watchStats()
@@ -124,6 +148,45 @@ class ProxiesOverviewNotifier extends _$ProxiesOverviewNotifier with AppLogger {
       }
       return group;
     });
+  }
+
+  OutboundGroup? _offlineGroup(OutboundGroup? cached, List<PersonalServer> servers, PendingProxySelection? pending) {
+    // The core's main selector is always 'select'. Before its first snapshot
+    // only real saved endpoints can be staged; don't invent an Auto group.
+    final group = cached == null || cached.tag.isEmpty
+        ? OutboundGroup(tag: 'select', type: 'selector', selectable: true)
+        : (OutboundGroup()..mergeFromMessage(cached));
+    if (group.tag != 'select') return group;
+    group.items.removeWhere((item) => isPersonalServerTag(item.tag));
+    for (final server in servers) {
+      // A replacement can keep the original name. Never pass the previous
+      // endpoint's latency, address or health on to its replacement.
+      group.items.add(
+        OutboundInfo(
+          tag: personalServerTag(server.name),
+          tagDisplay: '$personalServerPrefix${server.name}',
+          type: server.protocol,
+          isVisible: true,
+          urlTestStatus: 'not_tested',
+        ),
+      );
+    }
+    if (group.items.isEmpty) return null;
+    final tags = group.items.map((item) => item.tag).toSet();
+    if (pending != null && pending.groupTag == group.tag && tags.contains(pending.outboundTag)) {
+      group.selected = pending.outboundTag;
+    } else if (isPersonalServerTag(group.selected) && !tags.contains(group.selected)) {
+      group.selected = tags.contains('balance') ? 'balance' : '';
+    }
+    for (final item in group.items) {
+      item.isSelected = item.tag == group.selected;
+      if (isPersonalServerTag(item.groupSelectedTag) && !tags.contains(item.groupSelectedTag)) {
+        item.clearGroupSelectedTag();
+        item.clearGroupSelectedTagDisplay();
+        item.tagDisplay = item.tagDisplay.split(' • ').first;
+      }
+    }
+    return group;
   }
 
   // Future<List<OutboundGroup>> _sortOutbounds(
@@ -297,8 +360,9 @@ class ProxiesOverviewNotifier extends _$ProxiesOverviewNotifier with AppLogger {
       newselected.isSelected = true;
       outbounds.selected = newselected.tag;
       state = AsyncValue.data(outbounds);
-      _lastGoodGroup = OutboundGroup()..mergeFromMessage(outbounds);
-      await _selectionPersistence.writeGroupSnapshot(_lastGoodGroup!);
+      if (!serviceRunning) ref.invalidate(homePersonalSelectionProvider);
+      if (serviceRunning) _lastGoodGroup = OutboundGroup()..mergeFromMessage(outbounds);
+      await _selectionPersistence.writeGroupSnapshot(outbounds);
     }
   }
 

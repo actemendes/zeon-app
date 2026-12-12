@@ -1,6 +1,7 @@
 import 'dart:convert';
 
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:zeon/features/profile/personal/personal_profile.dart';
 import 'package:zeon/zeoncore/generated/v2/hcore/hcore.pb.dart';
 
 const pendingProxySelectionPreferenceKey = 'pending_proxy_selection';
@@ -53,6 +54,23 @@ class ProxySelectionPersistence {
 
   Future<bool> clearPending() => preferences.remove(pendingProxySelectionPreferenceKey);
 
+  /// Keep the next-start choice in sync even when the servers tab is closed.
+  /// All tags are the exact selector keys, including their hidden suffix.
+  Future<void> clearRemovedPersonalSelection(
+    Iterable<String> validTags, {
+    String? renamedFrom,
+    String? renamedTo,
+  }) async {
+    final pending = await readPendingFresh();
+    if (pending == null || pending.groupTag != 'select' || !isPersonalServerTag(pending.outboundTag)) return;
+    if (validTags.contains(pending.outboundTag)) return;
+    if (pending.outboundTag == renamedFrom && renamedTo != null && validTags.contains(renamedTo)) {
+      await stage(PendingProxySelection(groupTag: pending.groupTag, outboundTag: renamedTo));
+    } else {
+      await clearPending();
+    }
+  }
+
   OutboundGroup? readGroupSnapshot() {
     final raw = preferences.getString(proxyGroupSnapshotPreferenceKey);
     if (raw == null || raw.isEmpty) return null;
@@ -65,4 +83,6 @@ class ProxySelectionPersistence {
 
   Future<bool> writeGroupSnapshot(OutboundGroup group) =>
       preferences.setString(proxyGroupSnapshotPreferenceKey, base64Encode(group.writeToBuffer()));
+
+  Future<bool> clearGroupSnapshot() => preferences.remove(proxyGroupSnapshotPreferenceKey);
 }

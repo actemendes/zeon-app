@@ -5,6 +5,9 @@ import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:zeon/core/preferences/preferences_provider.dart';
 import 'package:zeon/features/connection/notifier/connection_notifier.dart';
+import 'package:zeon/features/profile/personal/personal_profile.dart';
+import 'package:zeon/features/profile/personal/personal_server.dart';
+import 'package:zeon/features/profile/personal/personal_servers_service.dart';
 import 'package:zeon/features/proxy/data/proxy_data_providers.dart';
 import 'package:zeon/features/proxy/data/proxy_repository.dart';
 import 'package:zeon/features/proxy/data/proxy_selection_persistence.dart';
@@ -17,16 +20,23 @@ import 'package:zeon/zeoncore/generated/v2/hcore/hcore.pb.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+  final personal = PersonalServer.parse('vless://00000000-0000-4000-8000-000000000001@edge.example:443#Home');
+  final home = personalServerTag('Home');
   test('statistics do not revert an acknowledged live selection', () async {
     SharedPreferences.setMockInitialValues({'haptic_feedback': false});
     final preferences = await SharedPreferences.getInstance();
     final stats = _ChangingStats();
+    var personalReads = 0;
     final container = ProviderContainer(
       overrides: [
-        sharedPreferencesProvider.overrideWith((ref) async => preferences),
+        sharedPreferencesProvider.overrideWith((_) => preferences),
         proxyRepositoryProvider.overrideWithValue(_AcceptingRepository()),
         statsRepositoryProvider.overrideWithValue(stats),
-        serviceRunningProvider.overrideWith((ref) async => true),
+        serviceRunningProvider.overrideWith((_) => true),
+        personalServersProvider.overrideWith((_) {
+          personalReads++;
+          return personal;
+        }),
       ],
     );
     addTearDown(container.dispose);
@@ -34,7 +44,9 @@ void main() {
     await container.read(sharedPreferencesProvider.future);
     final subscription = container.listen(proxiesOverviewNotifierProvider, (_, _) {});
     addTearDown(subscription.close);
-    await container.read(proxiesOverviewNotifierProvider.future);
+    final live = await container.read(proxiesOverviewNotifierProvider.future);
+    expect(live!.items.map((item) => item.tag), isNot(contains(home)));
+    expect(personalReads, 0, reason: 'only the core knows which servers are active');
     await container.read(proxiesOverviewNotifierProvider.notifier).changeProxy('select', 'server-b');
     expect(container.read(proxiesOverviewNotifierProvider).requireValue?.selected, 'server-b');
     stats.controller.add(right(SystemInfo()));
@@ -53,14 +65,15 @@ void main() {
     await ProxySelectionPersistence(preferences).writeGroupSnapshot(group);
     ProviderContainer createContainer() => ProviderContainer(
       overrides: [
-        sharedPreferencesProvider.overrideWith((ref) async => preferences),
+        sharedPreferencesProvider.overrideWith((_) => preferences),
         proxyRepositoryProvider.overrideWithValue(repository),
-        serviceRunningProvider.overrideWith((ref) async => false),
+        serviceRunningProvider.overrideWith((_) => false),
+        personalServersProvider.overrideWith((_) => const []),
       ],
     );
     final first = createContainer();
     await first.read(sharedPreferencesProvider.future);
-    final subscription = first.listen(proxiesOverviewNotifierProvider, (_, __) {});
+    final subscription = first.listen(proxiesOverviewNotifierProvider, (_, _) {});
     await first.read(proxiesOverviewNotifierProvider.future);
     await first.read(proxiesOverviewNotifierProvider.notifier).changeProxy('select', 'server-b');
     expect(repository.calls, 0);
@@ -74,21 +87,105 @@ void main() {
     expect(restored?.selected, 'server-b');
     expect(repository.calls, 0);
   });
+
+  test('without a snapshot only saved servers are selectable; a rename keeps the pending choice', () async {
+    SharedPreferences.setMockInitialValues({'haptic_feedback': false});
+    final preferences = await SharedPreferences.getInstance();
+    final store = ProxySelectionPersistence(preferences);
+    var saved = personal;
+    final container = ProviderContainer(
+      overrides: [
+        sharedPreferencesProvider.overrideWith((_) => preferences),
+        serviceRunningProvider.overrideWith((_) => false),
+        personalServersProvider.overrideWith((_) => saved),
+      ],
+    );
+    addTearDown(container.dispose);
+    await container.read(sharedPreferencesProvider.future);
+    final listener = container.listen(proxiesOverviewNotifierProvider, (_, _) {});
+    addTearDown(listener.close);
+    final initial = await container.read(proxiesOverviewNotifierProvider.future);
+    expect(initial!.tag, 'select');
+    expect(initial.items.single.tag, home);
+    expect(initial.items.single.tagDisplay, '${personalServerPrefix}Home');
+    expect(initial.items.single.urlTestStatus, 'not_tested');
+    expect(initial.items.single.host, isEmpty);
+    await container.read(proxiesOverviewNotifierProvider.notifier).changeProxy('select', home);
+    expect(store.readPending()?.outboundTag, home);
+
+    saved = [personal.single.renamed('Work')];
+    final work = personalServerTag('Work');
+    await store.clearRemovedPersonalSelection([work], renamedFrom: home, renamedTo: work);
+    container.invalidate(personalServersProvider);
+    await container.pump();
+    final updated = await container.read(proxiesOverviewNotifierProvider.future);
+    expect(updated!.items.single.tag, work);
+    expect(updated.selected, work);
+    expect(store.readPending()?.outboundTag, work);
+    expect(store.readGroupSnapshot()?.items.single.tag, work);
+  });
+
+  test('offline refresh removes old personal rows and stale Auto labels without deleting ZEON', () async {
+    SharedPreferences.setMockInitialValues({});
+    final preferences = await SharedPreferences.getInstance();
+    final store = ProxySelectionPersistence(preferences);
+    const operator = '${personalServerPrefix}Home § 0';
+    await store.writeGroupSnapshot(
+      OutboundGroup(
+        tag: 'select',
+        selected: home,
+        items: [
+          OutboundInfo(
+            tag: 'balance',
+            type: 'balancer',
+            isGroup: true,
+            tagDisplay: 'Auto • Home',
+            groupSelectedTag: home,
+            groupSelectedTagDisplay: 'Home',
+          ),
+          OutboundInfo(tag: operator, tagDisplay: 'Home', urlTestDelay: 45),
+          OutboundInfo(tag: home, isSelected: true),
+        ],
+      ),
+    );
+    await store.stage(PendingProxySelection(groupTag: 'select', outboundTag: home));
+    await store.clearRemovedPersonalSelection([]);
+    expect(store.readPending(), isNull);
+    final container = ProviderContainer(
+      overrides: [
+        sharedPreferencesProvider.overrideWith((_) => preferences),
+        serviceRunningProvider.overrideWith((_) => false),
+        personalServersProvider.overrideWith((_) => const []),
+      ],
+    );
+    addTearDown(container.dispose);
+    await container.read(sharedPreferencesProvider.future);
+    final result = await container.read(proxiesOverviewNotifierProvider.future);
+    expect(result!.selected, 'balance');
+    expect(result.items.map((item) => item.tag), ['balance', operator]);
+    expect(result.items.first.hasGroupSelectedTag(), isFalse);
+    expect(result.items.first.tagDisplay, 'Auto');
+    expect(result.items.last.urlTestDelay, 45);
+    expect(store.readGroupSnapshot()?.items.map((item) => item.tag), ['balance', operator]);
+    await store.stage(const PendingProxySelection(groupTag: 'select', outboundTag: operator));
+    await store.clearRemovedPersonalSelection([]);
+    expect(store.readPending()?.outboundTag, operator);
+  });
   test('a rejected live selection must not replace the runtime-confirmed server', () async {
     SharedPreferences.setMockInitialValues({'haptic_feedback': false});
     final preferences = await SharedPreferences.getInstance();
     final repository = _RejectingRepository();
     final container = ProviderContainer(
       overrides: [
-        sharedPreferencesProvider.overrideWith((ref) async => preferences),
+        sharedPreferencesProvider.overrideWith((_) => preferences),
         proxyRepositoryProvider.overrideWithValue(repository),
         statsRepositoryProvider.overrideWithValue(_Stats()),
-        serviceRunningProvider.overrideWith((ref) async => true),
+        serviceRunningProvider.overrideWith((_) => true),
       ],
     );
     addTearDown(container.dispose);
     await container.read(sharedPreferencesProvider.future);
-    final sub = container.listen(proxiesOverviewNotifierProvider, (_, __) {});
+    final sub = container.listen(proxiesOverviewNotifierProvider, (_, _) {});
     addTearDown(sub.close);
     final initial = await container.read(proxiesOverviewNotifierProvider.future);
     expect(initial!.selected, 'server-a');

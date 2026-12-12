@@ -18,6 +18,7 @@ import 'package:zeon/features/profile/notifier/active_profile_notifier.dart';
 import 'package:zeon/features/profile/overview/profile_link_account_page.dart';
 import 'package:zeon/features/profile/overview/profile_menu_page.dart';
 import 'package:zeon/features/profile/overview/profiles_page.dart';
+import 'package:zeon/features/profile/personal/personal_servers_page.dart';
 import 'package:zeon/features/proxy/overview/proxies_overview_page.dart';
 import 'package:zeon/features/route_rules/overview/rules_page.dart';
 import 'package:zeon/features/settings/overview/sections/dns_options_page.dart';
@@ -316,6 +317,16 @@ class RoutingConfigNotifier extends _$RoutingConfigNotifier {
                   path: '/profile-menu',
                   builder: (_, _) => const ProfileMenuPage(),
                   routes: <GoRoute>[
+                    GoRoute(
+                      name: 'personalServers',
+                      path: '/personal-servers',
+                      pageBuilder: (context, state) => customTransition(
+                        TransitionType.slide,
+                        state.pageKey,
+                        const PersonalServersPage(),
+                        reduceMotion: MediaQuery.disableAnimationsOf(context),
+                      ),
+                    ),
                     GoRoute(
                       name: 'profileLinkAccount',
                       path: '/link-account',

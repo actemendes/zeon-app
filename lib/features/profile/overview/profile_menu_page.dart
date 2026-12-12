@@ -15,6 +15,7 @@ import 'package:zeon/features/profile/model/profile_entity.dart';
 import 'package:zeon/features/profile/notifier/active_profile_notifier.dart';
 import 'package:zeon/features/profile/overview/external_subscription_account.dart';
 import 'package:zeon/features/profile/overview/profiles_notifier.dart';
+import 'package:zeon/features/profile/personal/personal_servers_service.dart';
 
 const _avatarEmojiAssetDir = 'assets/images/emoji/apple/64';
 const _debugSeedProfileEnabled = bool.fromEnvironment('debug_seed_profile_enabled');
@@ -119,6 +120,7 @@ class ProfileMenuPage extends HookConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final t = ref.watch(translationsProvider).requireValue;
     final profilesCount = ref.watch(profilesNotifierProvider).valueOrNull?.length ?? 0;
+    final hasPersonal = !kIsWeb && (ref.watch(personalServersProvider).valueOrNull?.isNotEmpty ?? false);
     final sections = <({Key? key, String title, IconData icon, IconData trailingIcon, VoidCallback? onTap})>[
       if (profilesCount > 1)
         (
@@ -151,6 +153,14 @@ class ProfileMenuPage extends HookConsumerWidget {
           );
         },
       ),
+      if (!kIsWeb)
+        (
+          key: const ValueKey('personal_servers'),
+          title: hasPersonal ? 'Мои серверы' : 'Добавить свои сервера',
+          icon: hasPersonal ? Icons.dns_outlined : Icons.add_circle_outline_rounded,
+          trailingIcon: Icons.chevron_right_rounded,
+          onTap: () => context.pushNamed('personalServers'),
+        ),
       (
         key: null,
         title: t.pages.profileDetails.menu.bindAccount,

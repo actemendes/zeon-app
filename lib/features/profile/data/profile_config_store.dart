@@ -9,6 +9,7 @@ import 'package:path/path.dart' as p;
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:zeon/core/security/secure_storage_mutex.dart';
 import 'package:zeon/features/profile/data/profile_path_resolver.dart';
+import 'package:zeon/features/profile/personal/personal_profile.dart';
 import 'package:zeon/utils/custom_loggers.dart';
 
 class ProfileConfigStoreException implements Exception {
@@ -116,7 +117,26 @@ class ProfileConfigStore with InfraLogger {
     }
   }
 
-  Future<void> write(String profileId, String plaintext) async {
+  Future<void> write(String profileId, String plaintext) => _write(profileId, plaintext);
+
+  // Not a profile row. Subscription refresh and mobile account pruning must
+  // never overwrite this device's editable inputs or validated leaf outbounds.
+  static const _personalId = 'personal-servers-v1';
+
+  Future<PersonalBundle> readPersonal() async {
+    final file = _pathResolver.encryptedFile(_personalId);
+    if (!await file.exists()) return (sources: const <String>[], outbounds: const <Map<String, dynamic>>[]);
+    final data = jsonDecode(await _decryptFile(file)) as Map<String, dynamic>;
+    return (
+      sources: (data['sources'] as List).cast<String>(),
+      outbounds: (data['outbounds'] as List).cast<Map<String, dynamic>>(),
+    );
+  }
+
+  Future<void> writePersonal(PersonalBundle bundle) =>
+      _write(_personalId, jsonEncode({'sources': bundle.sources, 'outbounds': bundle.outbounds}), replace: true);
+
+  Future<void> _write(String profileId, String plaintext, {bool replace = false}) async {
     final keyBytes = await _getOrCreateKeyBytes();
     final nonce = _randomBytes(_nonceLength);
     final secretBox = await _cipher.encrypt(utf8.encode(plaintext), secretKey: SecretKey(keyBytes), nonce: nonce);
@@ -129,7 +149,17 @@ class ProfileConfigStore with InfraLogger {
     };
     final file = _pathResolver.encryptedFile(profileId);
     await file.parent.create(recursive: true);
-    await file.writeAsString(jsonEncode(payload), flush: true);
+    if (!replace) {
+      await file.writeAsString(jsonEncode(payload), flush: true);
+      return;
+    }
+    final staging = File('${file.path}.new');
+    try {
+      await staging.writeAsString(jsonEncode(payload), flush: true);
+      await staging.rename(file.path);
+    } finally {
+      if (await staging.exists()) await staging.delete();
+    }
   }
 
   Future<String> read(String profileId) async {
@@ -172,7 +202,8 @@ class ProfileConfigStore with InfraLogger {
   }
 
   Future<File> createRuntimeConnectionFile(String profileId, {String? content}) async {
-    final plaintext = content ?? await read(profileId);
+    final base = content ?? await read(profileId);
+    final plaintext = withPersonalServers(base, (await readPersonal()).outbounds);
     final file = _pathResolver.runtimeConnectionFile(profileId);
     await file.parent.create(recursive: true);
     await file.writeAsString(plaintext, flush: true);

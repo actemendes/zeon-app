@@ -2,6 +2,34 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:zeon/features/profile/data/subscription_url_policy.dart';
 
 void main() {
+  group("isZeonSubscriptionUrl", () {
+    test("recognizes account origins used by current and legacy profiles", () {
+      for (final url in [
+        "https://api.zeon-vps.online/open/fixture",
+        "https://zeon-vps.link/open/fixture",
+        "http://130.49.151.173:8443/subscription/fixture",
+        " https://OK24-SERVER.com/.netlify/functions/subscription/fixture?format=sing-box ",
+      ]) {
+        expect(isZeonSubscriptionUrl(url), isTrue, reason: url);
+      }
+    });
+
+    test("does not trust local profiles, provider names, or embedded ZEON URLs", () {
+      for (final url in [
+        null,
+        "",
+        "embedded://mobile-bootstrap/open/fixture",
+        "vless://zeon-vps.link",
+        "https://zeon-vps.link.other.test/open/fixture",
+        "https://other.test/open/fixture#zeon-vps.link",
+        "https://zeon-vps.link@other.test/open/fixture",
+        "https://other.test@zeon-vps.link/open/fixture",
+      ]) {
+        expect(isZeonSubscriptionUrl(url), isFalse, reason: url);
+      }
+    });
+  });
+
   group("canonicalizeZeonProfileUrl", () {
     test("migrates only the exact legacy IPv4 host", () {
       expect(

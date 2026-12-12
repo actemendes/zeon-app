@@ -1,13 +1,13 @@
 import 'package:fluentui_system_icons/fluentui_system_icons.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
-import 'package:flutter/services.dart';
 import 'package:gap/gap.dart';
 import 'package:go_router/go_router.dart';
+import 'package:hooks_riverpod/hooks_riverpod.dart';
+import 'package:url_launcher/url_launcher.dart';
 import 'package:zeon/core/localization/translations.dart';
 import 'package:zeon/core/model/constants.dart';
 import 'package:zeon/core/model/failures.dart';
-import 'package:zeon/core/notification/in_app_notification_controller.dart';
 import 'package:zeon/core/router/bottom_sheets/bottom_sheets_notifier.dart';
 import 'package:zeon/core/router/dialog/dialog_notifier.dart';
 import 'package:zeon/core/router/go_router/helper/active_breakpoint_notifier.dart';
@@ -20,9 +20,6 @@ import 'package:zeon/features/profile/notifier/profile_notifier.dart';
 import 'package:zeon/features/profile/overview/profiles_notifier.dart';
 import 'package:zeon/gen/fonts.gen.dart';
 import 'package:zeon/utils/utils.dart';
-import 'package:hooks_riverpod/hooks_riverpod.dart';
-
-import 'package:url_launcher/url_launcher.dart';
 
 class ProfileTile extends HookConsumerWidget {
   const ProfileTile({super.key, required this.profile, this.isMain = false, this.margin = EdgeInsets.zero, this.color});
@@ -44,7 +41,12 @@ class ProfileTile extends HookConsumerWidget {
         CustomToast.error(t.presentShortError(err), diagnosticText: t.diagnosticError(err)).show(context);
       },
       initialOnSuccess: () {
-        if (context.mounted && context.canPop()) context.pop();
+        if (!context.mounted) return;
+        if (context.canPop()) {
+          context.pop();
+        } else {
+          context.goNamed('home');
+        }
       },
     );
 
@@ -81,7 +83,7 @@ class ProfileTile extends HookConsumerWidget {
               if (showActionButton) ...[
                 SizedBox(
                   width: 48,
-                  child: Semantics(sortKey: const OrdinalSortKey(1), child: ProfileActionButton(profile, !isMain)),
+                  child: Semantics(sortKey: const OrdinalSortKey(1), child: ProfileActionButton(profile)),
                 ),
                 if (profile.active) VerticalDivider(width: 1, color: theme.colorScheme.outline) else const Gap(1),
               ],
@@ -110,11 +112,6 @@ class ProfileTile extends HookConsumerWidget {
                         selectActiveMutation.setFuture(
                           ref.read(profilesNotifierProvider.notifier).selectActiveProfile(profile.id),
                         );
-                        if (context.canPop()) {
-                          context.pop();
-                        } else {
-                          context.goNamed('home');
-                        }
                       }
                     },
                     child: KeyboardFocusOutline(
@@ -186,16 +183,15 @@ class ProfileTile extends HookConsumerWidget {
 }
 
 class ProfileActionButton extends HookConsumerWidget {
-  const ProfileActionButton(this.profile, this.showAllActions, {super.key});
+  const ProfileActionButton(this.profile, {super.key});
 
   final ProfileEntity profile;
-  final bool showAllActions;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final t = ref.watch(translationsProvider).requireValue;
 
-    if (profile case RemoteProfileEntity() when !showAllActions) {
+    if (profile case RemoteProfileEntity()) {
       return Semantics(
         button: true,
         enabled: !ref.watch(updateProfileNotifierProvider(profile.id)).isLoading,
@@ -243,47 +239,12 @@ class ProfileActionsMenu extends HookConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final t = ref.watch(translationsProvider).requireValue;
 
+    if (profile is RemoteProfileEntity) return const SizedBox.shrink();
     final menuItems = [
-      if (profile case RemoteProfileEntity())
-        AdaptiveMenuItem(
-          title: t.common.update,
-          icon: Icons.update_rounded,
-          onTap: () {
-            if (ref.read(updateProfileNotifierProvider(profile.id)).isLoading) {
-              return;
-            }
-            ref.read(updateProfileNotifierProvider(profile.id).notifier).updateProfile(profile as RemoteProfileEntity);
-          },
-        ),
       AdaptiveMenuItem(
         title: t.common.share,
         icon: AdaptiveIcon(context).share,
         subItems: [
-          if (profile case RemoteProfileEntity(:final url, :final name)) ...[
-            AdaptiveMenuItem(
-              title: t.pages.profiles.share.urlToClipboard,
-              onTap: () async {
-                final link = LinkParser.generateSubShareLink(url, name);
-                if (link.isNotEmpty) {
-                  await Clipboard.setData(ClipboardData(text: link));
-                  if (context.mounted) {
-                    ref
-                        .read(inAppNotificationControllerProvider)
-                        .showSuccessToast(t.common.msg.export.clipboard.success);
-                  }
-                }
-              },
-            ),
-            AdaptiveMenuItem(
-              title: t.pages.profiles.share.showUrlQr,
-              onTap: () async {
-                final link = LinkParser.generateSubShareLink(url, name);
-                if (link.isNotEmpty) {
-                  await ref.read(dialogNotifierProvider.notifier).showQrCode(link, message: name);
-                }
-              },
-            ),
-          ],
           AdaptiveMenuItem(
             title: t.pages.profiles.share.jsonToClipboard,
             onTap: () async => await ref.read(profilesNotifierProvider.notifier).exportConfigToClipboard(profile),

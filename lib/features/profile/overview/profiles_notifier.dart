@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/services.dart';
 import 'package:fpdart/fpdart.dart';
+import 'package:riverpod_annotation/riverpod_annotation.dart';
 import 'package:zeon/core/haptic/haptic_service.dart';
 import 'package:zeon/core/localization/translations.dart';
 import 'package:zeon/core/notification/in_app_notification_controller.dart';
@@ -11,7 +12,6 @@ import 'package:zeon/features/profile/data/profile_repository.dart';
 import 'package:zeon/features/profile/model/profile_entity.dart';
 import 'package:zeon/features/profile/model/profile_sort_enum.dart';
 import 'package:zeon/utils/utils.dart';
-import 'package:riverpod_annotation/riverpod_annotation.dart';
 
 part 'profiles_notifier.g.dart';
 
@@ -69,6 +69,7 @@ class ProfilesNotifier extends _$ProfilesNotifier with AppLogger {
   }
 
   Future<void> exportConfigToClipboard(ProfileEntity profile) async {
+    if (profile is RemoteProfileEntity) return;
     await _profilesRepo
         .generateConfig(profile.id)
         .match(

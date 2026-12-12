@@ -150,10 +150,7 @@ class MyAdaptiveLayout extends HookConsumerWidget {
                         const SafeArea(
                           top: false,
                           bottom: false,
-                          child: Padding(
-                            padding: EdgeInsets.only(top: 18),
-                            child: HomePremiumAccessButton(padding: EdgeInsets.fromLTRB(16, 0, 16, 4)),
-                          ),
+                          child: HomePremiumAccessButton(padding: EdgeInsets.fromLTRB(16, 18, 16, 4)),
                         ),
                         NavigationBar(
                           animationDuration: MediaQuery.disableAnimationsOf(context) ? Duration.zero : null,

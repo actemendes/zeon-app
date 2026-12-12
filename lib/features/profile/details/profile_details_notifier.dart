@@ -1,5 +1,6 @@
 import 'dart:convert';
 
+import 'package:riverpod_annotation/riverpod_annotation.dart';
 import 'package:zeon/core/localization/translations.dart';
 import 'package:zeon/core/model/failures.dart';
 import 'package:zeon/core/notification/in_app_notification_controller.dart';
@@ -11,7 +12,6 @@ import 'package:zeon/features/profile/details/profile_details_state.dart';
 import 'package:zeon/features/profile/model/profile_entity.dart';
 import 'package:zeon/features/profile/model/profile_failure.dart';
 import 'package:zeon/utils/utils.dart';
-import 'package:riverpod_annotation/riverpod_annotation.dart';
 
 part 'profile_details_notifier.g.dart';
 
@@ -23,7 +23,7 @@ class ProfileDetailsNotifier extends _$ProfileDetailsNotifier with AppLogger {
   Future<ProfileDetailsState> build(String id) async {
     final prof = (await _profilesRepo.getById(id).run()).match((l) => throw l, (prof) {
       // _originalProfile = prof;
-      if (prof == null) {
+      if (prof == null || prof is RemoteProfileEntity) {
         loggy.warning('profile with id: [$id] does not exist');
         throw const ProfileNotFoundFailure();
       }
@@ -55,9 +55,8 @@ class ProfileDetailsNotifier extends _$ProfileDetailsNotifier with AppLogger {
       } else {
         // print('No outbounds found in the config');
       }
-      final endpoints = jsonObject['endpoints'] as List? ?? [];
+      final endpoints = jsonObject is Map ? jsonObject['endpoints'] as List? ?? [] : [];
       profContent = '{"outbounds": ${json.encode(outbounds)},"endpoints":${json.encode(endpoints)} }';
-      loggy.info(profContent);
     } catch (e, st) {
       loggy.error('Error parsing profile-content JSON', e, st);
       // rethrow;

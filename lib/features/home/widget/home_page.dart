@@ -33,17 +33,22 @@ class HomePage extends HookConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final theme = Theme.of(context);
-    final tip = ref.watch(homeTipProvider);
+    final subscriptionId = ref.watch(homeZeonSubscriptionProvider)?.id;
+    final tip = subscriptionId == null ? null : ref.watch(homeTipProvider);
     final recentSetting = ref.watch(recentSettingsNotifierProvider);
     useEffect(() {
-      Future.microtask(() => ref.read(homeTipProvider.notifier).refresh());
+      if (subscriptionId == null) return null;
+      Future.microtask(() {
+        if (context.mounted && ref.read(homeZeonSubscriptionProvider)?.id == subscriptionId) {
+          return ref.read(homeTipProvider.notifier).refresh();
+        }
+      });
       return null;
-    }, const []);
+    }, [subscriptionId]);
     final buttonFaceKey = useMemoized(() => GlobalKey());
     final tipAnchor = useMemoized(() => LayerLink());
     final connectionState = ref.watch(homeConnectionStateProvider);
     final t = ref.watch(translationsProvider).requireValue;
-    // final hasAnyProfile = ref.watch(hasAnyProfileProvider);
     final activeProfile = ref.watch(activeProfileProvider);
     final isUpdatingProfile = switch (activeProfile.valueOrNull) {
       RemoteProfileEntity(:final id) => ref.watch(updateProfileNotifierProvider(id)).isLoading,
@@ -96,7 +101,6 @@ class HomePage extends HookConsumerWidget {
                     mobile: breakpoint.isMobile(),
                     tipAnchor: tipAnchor,
                     child: Row(
-                      crossAxisAlignment: CrossAxisAlignment.center,
                       children: [
                         Expanded(
                           child: _HomeAppBarTitle(
@@ -251,10 +255,7 @@ class _HomeConnectionBody extends StatelessWidget {
                     if (PlatformUtils.isWindows)
                       _HomeQuickSettingsButton(label: MaterialLocalizations.of(context).showMenuTooltip),
                     const ActiveProxyFooter(margin: EdgeInsets.zero),
-                    if (tablet) ...[
-                      const SizedBox(height: 12),
-                      const HomePremiumAccessButton(padding: EdgeInsets.zero),
-                    ],
+                    if (tablet) const HomePremiumAccessButton(padding: EdgeInsets.only(top: 12)),
                   ],
                 ),
         ),
@@ -403,7 +404,7 @@ class _HomeConnectionPanel extends ConsumerWidget {
             const SizedBox(height: 12),
             ActiveProxyFooter(desktop: true, margin: EdgeInsets.zero, backgroundColor: theme.colorScheme.surface),
           ],
-          if (showPremium) ...[const SizedBox(height: 12), const HomePremiumAccessButton(padding: EdgeInsets.zero)],
+          if (showPremium) const HomePremiumAccessButton(padding: EdgeInsets.only(top: 12)),
         ],
       ),
     );
@@ -480,17 +481,17 @@ class _HomeHeaderFrame extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => CompositedTransformTarget(
-        link: tipAnchor,
-        child: Container(
-          key: const ValueKey('home_header_panel'),
-          padding: const EdgeInsets.all(16),
-          decoration: BoxDecoration(
-            color: Theme.of(context).colorScheme.secondaryContainer,
-            borderRadius: BorderRadius.circular(24),
-          ),
-          child: child,
-        ),
-      );
+    link: tipAnchor,
+    child: Container(
+      key: const ValueKey('home_header_panel'),
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: Theme.of(context).colorScheme.secondaryContainer,
+        borderRadius: BorderRadius.circular(24),
+      ),
+      child: child,
+    ),
+  );
 }
 
 class _HomeAppBarTitle extends StatelessWidget {
@@ -566,7 +567,6 @@ class _HomeAppBarTitle extends StatelessWidget {
     );
   }
 }
-
 
 String _formatSyncStatus(DateTime? lastUpdate, bool isUpdating, BuildContext context, TranslationsEn t) {
   if (isUpdating) return Localizations.localeOf(context).languageCode == 'ru' ? 'Обновление...' : 'Updating...';
