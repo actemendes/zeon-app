@@ -396,7 +396,8 @@ class ProfileParser {
     if (_isUriLine(line)) {
       final uri = Uri.tryParse(line);
       if (uri != null && uri.hasFragment) {
-        return _isAutoServerConfigName(Uri.decodeComponent(uri.fragment));
+        final name = _decodeServerFragment(uri.fragment);
+        return name == null || _isAutoServerConfigName(name);
       }
     }
     if (!line.startsWith('{')) return false;
@@ -404,6 +405,16 @@ class ProfileParser {
       return _isAutoServerConfigMap(_asMap(jsonDecode(line)));
     } catch (_) {
       return false;
+    }
+  }
+
+  static String? _decodeServerFragment(String fragment) {
+    try {
+      return Uri.decodeComponent(fragment);
+    } on FormatException {
+      return null;
+    } on ArgumentError {
+      return null;
     }
   }
 
@@ -479,7 +490,14 @@ class ProfileParser {
         return;
       }
       if (value is String) {
-        if (_isUriLine(value.trim())) output.add(value.trim());
+        final link = value.trim();
+        if (_isUriLine(link) &&
+            !link.contains(RegExp(r'[\r\n]')) &&
+            !link.startsWith('direct://') &&
+            !link.startsWith('xdirect://')) {
+          output.add(link);
+          converted = true;
+        }
         return;
       }
       final root = _asMap(value);
@@ -498,7 +516,10 @@ class ProfileParser {
       final balanced = _asList(_asMap(root["routing"])?["balancers"]).isNotEmpty;
       for (final item in outbounds) {
         final outbound = _asMap(item);
-        if (outbound == null) continue;
+        if (outbound == null || outbound["protocol"] == null || outbound["type"] != null) continue;
+        // An unsupported Xray-only document must not fall through to the
+        // native sing-box parser after all of its leaves were rejected.
+        converted = true;
         final name =
             (balanced ? _stringValue(outbound["tag"]) : null) ??
             _stringValue(root["remarks"]) ??
@@ -513,7 +534,6 @@ class ProfileParser {
             } else {
               output.add(link);
             }
-            converted = true;
           }
         } on FormatException {
           // A malformed peer must not discard the remainder of a subscription.
@@ -552,10 +572,68 @@ class ProfileParser {
     return RegExp('^[a-zA-Z][a-zA-Z0-9+.-]*://').hasMatch(line);
   }
 
+  // The URI bridge cannot represent custom trust anchors, certificate pins or
+  // extra signature checks. Dropping them could turn a pinned connection with
+  // allowInsecure into one with no authentication at all.
+  static bool _supportedXraySecurity(dynamic value, {bool download = false}) {
+    if (value == null) return true;
+    final stream = _asMap(value);
+    if (stream == null) return false;
+    final security = _stringValue(stream["security"])?.toLowerCase() ?? "none";
+    if (security != "none" && security != "tls" && security != "reality") return false;
+    if (download && security != "none" && stream["security"] != security) return false;
+    final tls = _asMap(stream["tlsSettings"]);
+    final reality = _asMap(stream["realitySettings"]);
+    if (stream["tlsSettings"] != null && tls == null) return false;
+    if (stream["realitySettings"] != null && reality == null) return false;
+    if (download && security == "none" && (tls != null || reality != null)) return false;
+    for (final settings in [tls, reality]) {
+      if (settings == null) continue;
+      if (_boolValue(settings["disableSystemRoot"]) == true) return false;
+      for (final entry in settings.entries) {
+        final key = entry.key.toLowerCase().replaceAll('_', '');
+        final data = entry.value;
+        if (data == null || data == '' || (data is List && data.isEmpty)) continue;
+        if (key.startsWith('pinnedpeer') ||
+            key.startsWith('certificate') ||
+            key.startsWith('verifypeercert') ||
+            key == 'servernametoverify' ||
+            key == 'mldsa65verify') {
+          return false;
+        }
+      }
+    }
+    if (security != "reality") return !download || security != "tls" || tls != null;
+    if (reality == null) return false;
+    // ray2sing parses downloadSettings directly, without the URI aliases.
+    final key = reality["publicKey"] ?? (download ? null : reality["password"] ?? reality["public_key"]);
+    final sid = reality["shortId"] ?? reality["short_id"] ?? "";
+    if (download && (_stringValue(reality["fingerprint"]) == null || reality["short_id"] != null)) return false;
+    if (key is! String || !RegExp(r'^[A-Za-z0-9_-]{43}$').hasMatch(key)) return false;
+    if (sid is! String || !RegExp(r'^(?:[0-9a-fA-F]{2}){0,8}$').hasMatch(sid)) return false;
+    final bytes = base64Url.decode('$key=');
+    return bytes.length == 32 && bytes.any((byte) => byte != 0);
+  }
+
+  static String? _xrayHost(dynamic value) {
+    if (value is! String) return null;
+    final host = value.trim();
+    if (host.isEmpty || host.contains(RegExp(r'[\s/?#@]'))) return null;
+    try {
+      // Validate IPv6 before a bad host can terminate the peer iterator.
+      return Uri(host: host).host.isEmpty ? null : host;
+    } on FormatException {
+      return null;
+    } on ArgumentError {
+      return null;
+    }
+  }
+
   static Iterable<String> _xrayProxyLinks(Map<String, dynamic> outbound, String remarks) sync* {
     final protocol = _stringValue(outbound["protocol"])?.toLowerCase();
     final settings = _asMap(outbound["settings"]);
     if (protocol == null || settings == null) return;
+    if (!_supportedXraySecurity(outbound["streamSettings"])) return;
     final stream = _asMap(outbound["streamSettings"]);
     final sockopt = _asMap(stream?["sockopt"]);
     // Flattening a chain would send traffic to a different first hop.
@@ -564,17 +642,17 @@ class ProfileParser {
       return;
     }
     if (protocol == "hysteria" || protocol == "hysteria2" || protocol == "hy2") {
+      if (_stringValue(stream?["security"])?.toLowerCase() == "reality") return;
       final link = _buildHysteriaUri(outbound, remarks, protocol: protocol);
       if (link != null) yield link;
       return;
     }
     if (protocol != "vless" && protocol != "trojan" && protocol != "vmess") return;
     final params = _xrayTransportParams(outbound);
-    if (params["security"] == "reality" && params["pbk"] == null) return;
     final peers = settings[protocol == "trojan" ? "servers" : "vnext"] ?? [settings];
     for (final peer in _asList(peers)) {
       final server = _asMap(peer);
-      final host = _stringValue(server?["address"]);
+      final host = _xrayHost(server?["address"]);
       final port = _intValue(server?["port"]);
       if (server == null || host == null || port == null || port < 1 || port > 65535) continue;
       if (protocol == "trojan") {
@@ -617,7 +695,7 @@ class ProfileParser {
         if (encryption != null && encryption.toLowerCase() != "none") continue;
         yield Uri(
           scheme: protocol,
-          userInfo: id,
+          userInfo: Uri.encodeComponent(id),
           host: host,
           port: port,
           fragment: remarks,
@@ -629,9 +707,9 @@ class ProfileParser {
 
   static String? _buildHysteriaUri(Map<String, dynamic> outbound, String remarks, {required String protocol}) {
     final settings = _asMap(outbound["settings"]);
-    final host = _stringValue(settings?["address"]);
+    final host = _xrayHost(settings?["address"]);
     final port = _intValue(settings?["port"]);
-    if (host == null || port == null) return null;
+    if (host == null || port == null || port < 1 || port > 65535) return null;
 
     final stream = _asMap(outbound["streamSettings"]);
     final tls = _asMap(stream?["tlsSettings"]);
@@ -740,6 +818,9 @@ class ProfileParser {
     if (xhttpMode != null && xhttpMode.isNotEmpty) params["mode"] = xhttpMode;
 
     if (xhttpSettings != null) {
+      if (xhttpSettings["extra"] != null && xhttpSettings["extra"] is! Map) {
+        throw const FormatException('Unsupported XHTTP extra settings');
+      }
       final extra = {
         for (final key in [
           "headers",
@@ -756,6 +837,9 @@ class ProfileParser {
           if (xhttpSettings[key] != null) key: xhttpSettings[key],
         ...?_asMap(xhttpSettings["extra"]),
       };
+      if (!_supportedXraySecurity(extra["downloadSettings"], download: true)) {
+        throw const FormatException('Unsupported XHTTP download security');
+      }
       if (extra.isNotEmpty) params["extra"] = jsonEncode(extra);
     }
     return params;
@@ -806,7 +890,7 @@ class ProfileParser {
 
   static int? _intValue(dynamic value) {
     if (value is int) return value;
-    if (value is num) return value.toInt();
+    if (value is num) return value.isFinite && value == value.truncate() ? value.toInt() : null;
     return int.tryParse(value?.toString() ?? "");
   }
 
@@ -1294,7 +1378,7 @@ class ProfileParser {
     for (final line in lines) {
       final uri = Uri.tryParse(line);
       if (uri == null) continue;
-      final fragment = uri.hasFragment ? Uri.decodeComponent(uri.fragment.split(" -> ")[0]) : null;
+      final fragment = uri.hasFragment ? _decodeServerFragment(uri.fragment.split(" -> ")[0]) : null;
       name ??= switch (uri.scheme) {
         'ss' => fragment ?? ProxyType.shadowsocks.label,
         'ssconf' => fragment ?? ProxyType.shadowsocks.label,

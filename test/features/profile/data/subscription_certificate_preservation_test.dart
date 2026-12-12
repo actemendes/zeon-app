@@ -7,9 +7,8 @@ import 'package:zeon/features/profile/data/profile_parser.dart';
 /// generated profile keeps the `tls.certificate` trust anchor the canonical
 /// sing-box subscription ships. The legacy representation the endpoint
 /// serves to unrecognized clients carries only an Xray-style
-/// `pinnedPeerCertSha256`, which the URI conversion cannot express and
-/// therefore drops - which is what produced
-/// `x509: certificate signed by unknown authority`.
+/// `pinnedPeerCertSha256`, which the URI conversion cannot express.
+/// Skip the legacy leaf instead of silently removing its pin.
 void main() {
   const pem =
       '-----BEGIN CERTIFICATE-----\n'
@@ -62,10 +61,7 @@ void main() {
       expect(normalized, contains('BEGIN CERTIFICATE'));
     });
 
-    test('legacy Xray representation cannot carry the pin into a URI', () {
-      // Documents the behaviour that made the bug invisible: the Xray form
-      // parses fine and yields a working-looking profile, minus the trust
-      // material. It must therefore never be the format we consume.
+    test('legacy Xray representation cannot become a pinless URI', () {
       final xrayLine = jsonEncode({
         "remarks": "🇸🇪Швеция2 | FREE 10 Мбит/с",
         "outbounds": [
@@ -93,9 +89,7 @@ void main() {
 
       final normalized = ProfileParser.normalizeContentForCoreImport(xrayLine);
 
-      expect(normalized, startsWith('trojan://'));
-      expect(normalized, isNot(contains('pinnedPeerCertSha256')));
-      expect(normalized, isNot(contains('BEGIN CERTIFICATE')));
+      expect(normalized, isEmpty);
     });
   });
 }

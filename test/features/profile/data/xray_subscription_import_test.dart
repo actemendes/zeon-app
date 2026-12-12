@@ -4,6 +4,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:zeon/features/profile/data/profile_parser.dart';
 
 void main() {
+  final fixtureKey = base64UrlEncode(List.generate(32, (i) => i + 1)).replaceAll('=', '');
+
   Map<String, dynamic> proxy(String tag) => {
     'tag': tag,
     'protocol': 'vless',
@@ -25,7 +27,7 @@ void main() {
         'serverName': 'front.example',
         'fingerprint': 'firefox',
         'shortId': '12',
-        'password': 'fixture',
+        'password': fixtureKey,
       },
       'xhttpSettings': {
         'path': '/edge?a=b',
@@ -64,7 +66,7 @@ void main() {
       expect(Uri.decodeComponent(uri.fragment), 'Server A');
       expect(uri.queryParameters, containsPair('sni', 'front.example'));
       expect(uri.queryParameters, containsPair('fp', 'firefox'));
-      expect(uri.queryParameters, containsPair('pbk', 'fixture'));
+      expect(uri.queryParameters, containsPair('pbk', fixtureKey));
       expect(uri.queryParameters, containsPair('sid', '12'));
       expect(uri.queryParameters, containsPair('mode', 'packet-up'));
       expect(uri.queryParameters, containsPair('path', '/edge?a=b'));
@@ -82,6 +84,13 @@ void main() {
     second['settings'] = {
       'vnext': [
         {'address': 'bad.example', 'port': 99999},
+        {
+          'address': '[broken:host',
+          'port': 443,
+          'users': [
+            {'id': 'discard'},
+          ],
+        },
         {
           'address': 'node.example',
           'port': 443,
@@ -112,6 +121,64 @@ void main() {
     final result = ProfileParser.normalizeContentForCoreImport(jsonEncode(data)).split('\n').map(Uri.parse).toList();
     expect(result.map((u) => Uri.decodeComponent(u.userInfo)), ['first', 'second', 'a:b@c']);
     expect(result.last.queryParameters['serviceName'], 'fixture');
+  });
+
+  test('malformed or unsupported Xray trust settings cannot affect a valid sibling', () {
+    final rejected = <Map<String, dynamic>>[
+      {'security': 'xtls'},
+      for (final key in [
+        'pinnedPeerCertSha256',
+        'pinnedPeerCertificateChainSha256',
+        'pinnedPeerCertificatePublicKeySha256',
+        'certificates',
+        'verifyPeerCertInNames',
+      ])
+        {
+          'security': 'tls',
+          'tlsSettings': {
+            'allowInsecure': true,
+            key: ['test'],
+          },
+        },
+      for (final settings in [
+        {'publicKey': 'bad'},
+        {'publicKey': fixtureKey, 'shortId': '123'},
+        {'publicKey': fixtureKey, 'shortId': 'xy'},
+        {'publicKey': fixtureKey, 'shortId': '0123456789abcdef01'},
+        {'publicKey': fixtureKey, 'mldsa65Verify': 'required'},
+      ])
+        {'security': 'reality', 'realitySettings': settings},
+      {
+        'network': 'xhttp',
+        'security': 'tls',
+        'xhttpSettings': {
+          'extra': {
+            'downloadSettings': {
+              'security': 'tls',
+              'tlsSettings': {'pinnedPeerCertSha256': 'test'},
+            },
+          },
+        },
+      },
+    ];
+    final body = jsonEncode([
+      for (final stream in rejected) {...proxy('unsafe'), 'streamSettings': stream},
+      proxy('good'),
+    ]);
+    final links = ProfileParser.normalizeContentForCoreImport(body).split('\n');
+    expect(Uri.parse(links.single).fragment, 'good');
+  });
+
+  test('a malformed display name cannot discard adjacent URI entries', () {
+    const links = [
+      'vless://first@node.example:443#First',
+      'vless://bad@node.example:443#%FF',
+      'vless://second@node.example:443#Second',
+    ];
+    for (final body in [jsonEncode(links), links.join('\n')]) {
+      expect(ProfileParser.normalizeContentForCoreImport(body).split('\n'), [links.first, links.last]);
+    }
+    expect(ProfileParser.protocol(links.join('\n')), 'First');
   });
 
   test('sing-box configuration stays native', () {
