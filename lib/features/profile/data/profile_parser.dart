@@ -216,12 +216,9 @@ class ProfileParser {
       enforceZeonSingBoxSubscriptionUrl(targetUrl),
       tempFilePath,
       cancelToken: cancelToken,
-      userAgent: subscriptionUserAgent(
-        targetUrl,
-        _httpClient.userAgent,
-        android: Platform.isAndroid,
-        useXray: _ref.read(ConfigOptions.useXrayCoreWhenPossible),
-      ),
+      userAgent: _ref.read(ConfigOptions.useXrayCoreWhenPossible)
+          ? _httpClient.userAgent.replaceAll("ZEON", "ZEONX")
+          : null,
       proxyOnly: proxyOnly,
       directOnly: directOnly,
       disableRetry: disableRetry,
@@ -1021,12 +1018,9 @@ class ProfileParser {
             line,
             tmpPath,
             cancelToken: cancelToken,
-            userAgent: subscriptionUserAgent(
-              line,
-              httpClient.userAgent,
-              android: Platform.isAndroid,
-              useXray: ref.read(ConfigOptions.useXrayCoreWhenPossible),
-            ),
+            userAgent: ref.read(ConfigOptions.useXrayCoreWhenPossible)
+                ? httpClient.userAgent.replaceAll('ZEON', 'ZEONX')
+                : null,
             proxyOnly: proxyOnly,
             directOnly: directOnly,
             disableRetry: disableRetry,
