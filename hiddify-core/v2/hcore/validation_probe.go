@@ -23,9 +23,10 @@ func androidValidationProbe(ctx context.Context, tag string) *hcommon.Response {
 		return nil
 	}
 	start := time.Now()
+	stage := "unavailable"
 	result := func(status int) *hcommon.Response {
 		return &hcommon.Response{Code: hcommon.ResponseCode_OK, Message: fmt.Sprintf(
-			`{"status":%d,"elapsed_ms":%d}`, status, time.Since(start).Milliseconds())}
+			`{"status":%d,"elapsed_ms":%d,"stage":"%s"}`, status, time.Since(start).Milliseconds(), stage)}
 	}
 	box := static.Box()
 	if box == nil || leaf == "" {
@@ -53,8 +54,18 @@ func androidValidationProbe(ctx context.Context, tag string) *hcommon.Response {
 	defer transport.CloseIdleConnections()
 	response, err := transport.RoundTrip(request)
 	if err != nil {
+		stage = "connection"
+		// Record a category only. Dial errors can contain private addresses.
+		message := strings.ToLower(err.Error())
+		for _, kind := range []string{"timeout", "deadline", "refused", "reality", "certificate", "reset", "eof", "tls", "unreachable"} {
+			if strings.Contains(message, kind) {
+				stage = kind
+				break
+			}
+		}
 		return result(0)
 	}
 	response.Body.Close()
+	stage = "http"
 	return result(response.StatusCode)
 }
