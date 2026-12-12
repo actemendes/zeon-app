@@ -307,8 +307,8 @@ for platform in "${platforms[@]}"; do
         build_metadata_ldflags="$build_metadata_ldflags -X github.com/hiddify/hiddify-core/platform/mobile.hiddifyCoreTree=$hiddify_core_tree"
         build_metadata_ldflags="$build_metadata_ldflags -X github.com/hiddify/hiddify-core/platform/mobile.hiddifySingBoxTree=$hiddify_sing_box_tree"
         build_metadata_ldflags="$build_metadata_ldflags -X github.com/hiddify/hiddify-core/platform/mobile.coreBuildTags=$core_build_tags"
-        build_metadata_ldflags="$build_metadata_ldflags -X github.com/hiddify/hiddify-core/platform/mobile.upstreamVersion=v1.13.14"
-        build_metadata_ldflags="$build_metadata_ldflags -X github.com/hiddify/hiddify-core/platform/mobile.upstreamCommit=25a600db24f7680ad9806ce5427bd0ab8afe1114"
+        build_metadata_ldflags="$build_metadata_ldflags -X github.com/hiddify/hiddify-core/platform/mobile.upstreamVersion=v1.13.21"
+        build_metadata_ldflags="$build_metadata_ldflags -X github.com/hiddify/hiddify-core/platform/mobile.upstreamCommit=628cb31ffa79cffffd34c2f9cde6cae044e4fc12"
         build_metadata_ldflags="$build_metadata_ldflags -X github.com/hiddify/hiddify-core/platform/mobile.hiddifyCompatibilityRevision=$hiddify_core_tree"
         build_metadata_ldflags="$build_metadata_ldflags -X github.com/hiddify/hiddify-core/platform/mobile.zeonPatchRevision=$hiddify_sing_box_tree"
         build_metadata_ldflags="$build_metadata_ldflags -X github.com/hiddify/hiddify-core/platform/mobile.sourceDirty=false"
@@ -317,7 +317,7 @@ for platform in "${platforms[@]}"; do
         build_metadata_ldflags="$build_metadata_ldflags -X github.com/hiddify/hiddify-core/platform/mobile.buildTimestampPolicy=SOURCE_DATE_EPOCH=0"
         build_metadata_ldflags="$build_metadata_ldflags -X github.com/hiddify/hiddify-core/platform/mobile.buildIDPolicy=empty"
         build_metadata_ldflags="$build_metadata_ldflags -X github.com/hiddify/hiddify-core/v2/hcommon/constants.Version=zeon-$zeon_revision"
-        build_metadata_ldflags="$build_metadata_ldflags -X github.com/sagernet/sing-box/constant.Version=1.13.14-zeon.1-$zeon_revision"
+        build_metadata_ldflags="$build_metadata_ldflags -X github.com/sagernet/sing-box/constant.Version=1.13.21-zeon.1-$zeon_revision"
         CGO_LDFLAGS="-O2 -g -s -w -Wl,-z,max-page-size=16384" \
           gomobile bind -v \
           -androidapi=21 \
@@ -345,13 +345,13 @@ for platform in "${platforms[@]}"; do
       desktop_metadata_ldflags="$desktop_metadata_ldflags -X main.hiddifyCoreTree=$hiddify_core_tree"
       desktop_metadata_ldflags="$desktop_metadata_ldflags -X main.hiddifySingBoxTree=$hiddify_sing_box_tree"
       desktop_metadata_ldflags="$desktop_metadata_ldflags -X main.coreBuildTags=$core_build_tags"
-      desktop_metadata_ldflags="$desktop_metadata_ldflags -X main.upstreamVersion=v1.13.14"
-      desktop_metadata_ldflags="$desktop_metadata_ldflags -X main.upstreamCommit=25a600db24f7680ad9806ce5427bd0ab8afe1114"
+      desktop_metadata_ldflags="$desktop_metadata_ldflags -X main.upstreamVersion=v1.13.21"
+      desktop_metadata_ldflags="$desktop_metadata_ldflags -X main.upstreamCommit=628cb31ffa79cffffd34c2f9cde6cae044e4fc12"
       desktop_metadata_ldflags="$desktop_metadata_ldflags -X main.sourceDirty=false"
       desktop_metadata_ldflags="$desktop_metadata_ldflags -X main.buildTimestampPolicy=SOURCE_DATE_EPOCH=0"
       desktop_metadata_ldflags="$desktop_metadata_ldflags -X main.buildIDPolicy=empty"
       desktop_metadata_ldflags="$desktop_metadata_ldflags -X github.com/hiddify/hiddify-core/v2/hcommon/constants.Version=zeon-$zeon_revision"
-      desktop_metadata_ldflags="$desktop_metadata_ldflags -X github.com/sagernet/sing-box/constant.Version=1.13.14-zeon.1-$zeon_revision"
+      desktop_metadata_ldflags="$desktop_metadata_ldflags -X github.com/sagernet/sing-box/constant.Version=1.13.21-zeon.1-$zeon_revision"
       windows_backup_dir="$(mktemp -d)"
       for artifact in hiddify-core.dll libcronet.dll HiddifyCli.exe; do
         if [ -f "$core_dir/bin/$artifact" ]; then
