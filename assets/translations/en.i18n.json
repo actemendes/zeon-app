@@ -74,6 +74,7 @@
   "buttonAppearance": {
     "title": "Button appearance",
     "chooseMood": "Choose a style",
+    "newYearHint": "The New Year theme shows an ornament on Home. Switch themes to see your saved button.",
     "intro": "A preset or your own images\nfor each connection state.",
     "standard": "Standard",
     "kawaii": "Kawaii",
@@ -743,6 +744,7 @@
         "themeMode": "Theme mode",
         "themeModes": {
           "graphite": "Graphite",
+          "newYear": "New Year",
           "amoled": "AMOLED",
           "system": "System default",
           "dark": "Dark mode",

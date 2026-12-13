@@ -20,6 +20,7 @@ import 'package:zeon/core/preferences/general_preferences.dart';
 import 'package:zeon/core/preferences/preferences_migration.dart';
 import 'package:zeon/core/preferences/preferences_provider.dart';
 import 'package:zeon/core/theme/app_theme_mode.dart';
+import 'package:zeon/core/theme/theme_preferences.dart';
 import 'package:zeon/features/app/widget/app.dart';
 import 'package:zeon/features/auto_start/notifier/auto_start_notifier.dart';
 import 'package:zeon/features/bootstrap/widget/bootstrap_splash_screen.dart';
@@ -136,8 +137,7 @@ class _BootstrapHostState extends State<_BootstrapHost> {
   Future<void> _loadInitialThemeMode() async {
     try {
       final prefs = await SharedPreferences.getInstance();
-      final persisted = prefs.getString("theme_mode");
-      final themeMode = AppThemeMode.fromStored(persisted);
+      final themeMode = readThemeSelection(prefs).resolve(DateTime.now());
       if (!mounted) return;
       setState(() {
         _initialThemeMode = themeMode;

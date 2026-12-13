@@ -74,6 +74,7 @@
   "buttonAppearance": {
     "title": "Apparence du bouton",
     "chooseMood": "Choisissez un style",
+    "newYearHint": "Le thème Nouvel An affiche une boule de Noël sur l’accueil. Changez de thème pour retrouver votre bouton.",
     "intro": "Un jeu prédéfini ou vos images\npour chaque état de connexion.",
     "standard": "Standard",
     "kawaii": "Kawaii",
@@ -735,6 +736,7 @@
           "light": "Mode clair",
           "black": "Mode noir",
           "graphite": "Graphite",
+          "newYear": "Nouvel An",
           "amoled": "AMOLED"
         },
         "enableAnalytics": "Activer les statistiques",

@@ -2,6 +2,7 @@ import 'package:file_picker/file_picker.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:zeon/core/localization/translation_context.dart';
+import 'package:zeon/core/theme/theme_extensions.dart';
 import 'package:zeon/features/button_appearance/data/button_image_codec.dart';
 import 'package:zeon/features/button_appearance/widget/custom_vpn_button.dart';
 
@@ -134,7 +135,9 @@ class _ButtonAppearanceEditorState extends State<ButtonAppearanceEditor> {
             ),
             const SizedBox(height: 6),
             Text(
-              context.translations.buttonAppearance.intro,
+              Theme.of(context).extension<HomeVisualTheme>()?.newYear == true
+                  ? context.translations.buttonAppearance.newYearHint
+                  : context.translations.buttonAppearance.intro,
               style: TextStyle(fontSize: 12, height: 1.5, color: c.onSurfaceVariant),
             ),
             const SizedBox(height: 18),

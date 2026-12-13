@@ -63,7 +63,7 @@ void main() {
       final file = File('assets/translations/$tag.i18n.json');
       final section = (jsonDecode(file.readAsStringSync()) as Map)['buttonAppearance'] as Map;
       expect(section.keys.toSet(), base.keys.toSet());
-      expect(section.length, 32);
+      expect(section.length, 33);
       for (final entry in section.entries) {
         expect((entry.value as String).trim(), isNotEmpty, reason: '$tag:${entry.key}');
         if (locale != AppLocale.ru) {

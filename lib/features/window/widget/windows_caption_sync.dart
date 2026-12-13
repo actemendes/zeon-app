@@ -18,11 +18,7 @@ class WindowsCaptionStyle {
 
   factory WindowsCaptionStyle.fromMode(AppThemeMode mode, Brightness systemBrightness) {
     final theme = AppTheme(mode, 'Montserrat');
-    final isDark = switch (mode) {
-      AppThemeMode.system => systemBrightness == Brightness.dark,
-      AppThemeMode.light => false,
-      AppThemeMode.dark || AppThemeMode.amoled => true,
-    };
+    final isDark = mode.isDark(systemBrightness == Brightness.dark);
     return WindowsCaptionStyle.fromTheme(isDark ? theme.darkTheme(null) : theme.lightTheme(null));
   }
 

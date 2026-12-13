@@ -100,10 +100,13 @@ class _HomeConnectionRenderBox extends RenderBox
     footer.layout(BoxConstraints.tightFor(width: contentWidth), parentUsesSize: true);
 
     final halfDial = dial.size.height / 2;
-    final statusGap = _desktop ? 16.0 : 24.0;
     final footerGap = footer.size.height > 0 ? 12.0 : 0.0;
     final topSpace = 24.0 + header.size.height + 24 + halfDial;
-    final bottomSpace = halfDial + statusGap + status.size.height + footerGap + footer.size.height + 16;
+    final lowerContent = halfDial + status.size.height + footerGap + footer.size.height + 16;
+    // In short windows use the spare gap below the dial before forcing
+    // scrolling. Keep the ring centred and leave room for the status.
+    final statusGap = (_viewportHeight / 2 - lowerContent).clamp(12.0, _desktop ? 16.0 : 24.0);
+    final bottomSpace = lowerContent + statusGap;
     final height = math.max(_viewportHeight, 2.0 * math.max(topSpace, bottomSpace));
     size = constraints.constrain(Size(width, height));
 

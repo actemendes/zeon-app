@@ -9,6 +9,7 @@ class HomeVisualTheme extends ThemeExtension<HomeVisualTheme> {
     required this.premiumTrackColor,
     required this.idleOpacity,
     required this.loadingOpacity,
+    this.newYear = false,
   });
 
   final Color mapDotColor;
@@ -16,6 +17,7 @@ class HomeVisualTheme extends ThemeExtension<HomeVisualTheme> {
   final Color premiumTrackColor;
   final double idleOpacity;
   final double loadingOpacity;
+  final bool newYear;
 
   static const light = HomeVisualTheme(
     mapDotColor: AppColorTokens.lightMapDots,
@@ -46,12 +48,14 @@ class HomeVisualTheme extends ThemeExtension<HomeVisualTheme> {
     Color? premiumTrackColor,
     double? idleOpacity,
     double? loadingOpacity,
+    bool? newYear,
   }) => HomeVisualTheme(
     mapDotColor: mapDotColor ?? this.mapDotColor,
     connectionLogoColor: connectionLogoColor ?? this.connectionLogoColor,
     premiumTrackColor: premiumTrackColor ?? this.premiumTrackColor,
     idleOpacity: idleOpacity ?? this.idleOpacity,
     loadingOpacity: loadingOpacity ?? this.loadingOpacity,
+    newYear: newYear ?? this.newYear,
   );
 
   @override
@@ -63,6 +67,7 @@ class HomeVisualTheme extends ThemeExtension<HomeVisualTheme> {
       premiumTrackColor: Color.lerp(premiumTrackColor, other.premiumTrackColor, t)!,
       idleOpacity: idleOpacity + (other.idleOpacity - idleOpacity) * t,
       loadingOpacity: loadingOpacity + (other.loadingOpacity - loadingOpacity) * t,
+      newYear: t < .5 ? newYear : other.newYear,
     );
   }
 }

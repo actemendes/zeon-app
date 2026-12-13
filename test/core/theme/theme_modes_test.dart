@@ -31,8 +31,13 @@ void main() {
       final container = await themeContainer(prefs);
       expect(container.read(themePreferencesProvider), expected);
       for (final choice in AppThemeMode.values) {
+        final previousBase = prefs.getString('theme_mode');
         await container.read(themePreferencesProvider.notifier).changeThemeMode(choice);
-        expect(prefs.getString('theme_mode'), choice.name);
+        if (choice == AppThemeMode.newYear) {
+          expect(prefs.getString('theme_mode'), previousBase);
+        } else {
+          expect(prefs.getString('theme_mode'), choice.name);
+        }
         final restarted = await themeContainer(prefs);
         expect(restarted.read(themePreferencesProvider), choice);
         restarted.dispose();
@@ -41,11 +46,98 @@ void main() {
     }
   });
 
-  testWidgets('picker selects AMOLED or Graphite; system follows OS light and Graphite', (tester) async {
+  testWidgets('both local midnights switch a running app without editing preferences', (tester) async {
+    for (final (boundary, before, after) in [
+      (DateTime(2026, 12, 15), AppThemeMode.light, AppThemeMode.newYear),
+      (DateTime(2027, 1, 14), AppThemeMode.newYear, AppThemeMode.light),
+    ]) {
+      var now = boundary.subtract(const Duration(seconds: 1));
+      SharedPreferences.setMockInitialValues({'theme_mode': 'light'});
+      final prefs = await SharedPreferences.getInstance();
+      final container = await themeContainer(prefs, now: () => now);
+      final changes = <AppThemeMode>[];
+      container.listen(themePreferencesProvider, (_, value) => changes.add(value));
+      expect(container.read(themePreferencesProvider), before);
+      expect(readThemeSelection(prefs).resolve(now), before);
+      now = boundary;
+      await tester.pump(const Duration(seconds: 1));
+      expect(container.read(themePreferencesProvider), after);
+      expect(changes, [after]);
+      expect(readThemeSelection(prefs).resolve(now), after);
+      expect(prefs.getKeys(), {'theme_mode'});
+      expect(prefs.getString('theme_mode'), 'light');
+      container.dispose();
+    }
+  });
+
+  testWidgets('a returning listener sees the new season after a pause', (tester) async {
+    SharedPreferences.setMockInitialValues({'theme_mode': 'dark'});
+    final prefs = await SharedPreferences.getInstance();
+    var now = DateTime(2026, 12, 14);
+    final container = await themeContainer(prefs, now: () => now);
+    final listener = container.listen(themePreferencesProvider, (_, _) {});
+    expect(listener.read(), AppThemeMode.dark);
+    listener.close();
+    now = DateTime(2026, 12, 25);
+    final resumed = container.listen(themePreferencesProvider, (_, _) {});
+    await tester.pump(Duration.zero);
+    expect(resumed.read(), AppThemeMode.newYear);
+    now = DateTime(2027, 1, 14);
+    container.invalidate(themePreferencesProvider);
+    await tester.pump(Duration.zero);
+    expect(resumed.read(), AppThemeMode.dark);
+    container.dispose();
+  });
+
+  test('manual opt-out survives restart and expires next season, even for the same base', () async {
+    SharedPreferences.setMockInitialValues({'theme_mode': 'dark'});
+    final prefs = await SharedPreferences.getInstance();
+    var now = DateTime(2026, 12, 15);
+    final container = await themeContainer(prefs, now: () => now);
+    addTearDown(container.dispose);
+    expect(container.read(themePreferencesProvider), AppThemeMode.newYear);
+    await container.read(themePreferencesProvider.notifier).changeThemeMode(AppThemeMode.dark);
+    expect(container.read(themePreferencesProvider), AppThemeMode.dark);
+    now = DateTime(2027, 1, 13, 23, 59);
+    final next = await themeContainer(prefs, now: () => now);
+    addTearDown(next.dispose);
+    expect(next.read(themePreferencesProvider), AppThemeMode.dark);
+    now = DateTime(2027, 12, 15);
+    next.invalidate(themePreferencesProvider);
+    expect(next.read(themePreferencesProvider), AppThemeMode.newYear);
+    await next.read(themePreferencesProvider.notifier).changeThemeMode(AppThemeMode.system);
+    expect(next.read(themePreferencesProvider), AppThemeMode.system);
+    await next.read(themePreferencesProvider.notifier).changeThemeMode(AppThemeMode.newYear);
+    expect(next.read(themePreferencesProvider), AppThemeMode.newYear);
+    expect(readThemeSelection(prefs).resolve(DateTime(2028, 1, 14)), AppThemeMode.system);
+  });
+
+  test('manual New Year after cutoff is available until the next January 14', () async {
+    SharedPreferences.setMockInitialValues({'theme_mode': 'black'});
+    final prefs = await SharedPreferences.getInstance();
+    var now = DateTime(2027, 1, 14);
+    final container = await themeContainer(prefs, now: () => now);
+    addTearDown(container.dispose);
+    expect(container.read(themePreferencesProvider), AppThemeMode.amoled);
+    await container.read(themePreferencesProvider.notifier).changeThemeMode(AppThemeMode.newYear);
+    expect(container.read(themePreferencesProvider), AppThemeMode.newYear);
+    for (final date in [DateTime(2027, 1, 14), DateTime(2027, 6), DateTime(2028, 1, 13)]) {
+      expect(readThemeSelection(prefs).resolve(date), AppThemeMode.newYear);
+    }
+    now = DateTime(2028, 1, 14);
+    container.invalidate(themePreferencesProvider);
+    expect(container.read(themePreferencesProvider), AppThemeMode.amoled);
+    expect(prefs.getString('theme_mode'), 'black');
+    await container.read(themePreferencesProvider.notifier).changeThemeMode(AppThemeMode.newYear);
+    await container.read(themePreferencesProvider.notifier).changeThemeMode(AppThemeMode.light);
+    expect(container.read(themePreferencesProvider), AppThemeMode.light);
+    expect(readThemeSelection(prefs).resolve(DateTime(2028, 12, 15)), AppThemeMode.newYear);
+  });
+
+  testWidgets('picker selects all modes; system follows OS light and Graphite', (tester) async {
     SharedPreferences.setMockInitialValues({});
     final prefs = await SharedPreferences.getInstance();
     final container = await themeContainer(prefs);
-    addTearDown(container.dispose);
     addTearDown(tester.platformDispatcher.clearPlatformBrightnessTestValue);
     tester.platformDispatcher.platformBrightnessTestValue = Brightness.dark;
     final router = GoRouter(
@@ -82,12 +174,13 @@ void main() {
     for (final (label, mode, background) in [
       ('AMOLED', AppThemeMode.amoled, AppColorTokens.amoledBackground),
       ('Графит', AppThemeMode.dark, AppColorTokens.darkBackground),
+      ('Новый год', AppThemeMode.newYear, AppColorTokens.darkBackground),
       ('Светлая', AppThemeMode.light, AppColorTokens.lightBackground),
       ('Системная', AppThemeMode.system, AppColorTokens.darkBackground),
     ]) {
       await tester.tap(find.byType(ThemeModePrefTile));
       await tester.pumpAndSettle();
-      for (final option in ['Системная', 'Светлая', 'Графит', 'AMOLED']) {
+      for (final option in ['Системная', 'Светлая', 'Графит', 'AMOLED', 'Новый год']) {
         expect(find.text(option), findsWidgets);
       }
       await tester.tap(find.text(label).last);
@@ -101,6 +194,8 @@ void main() {
     tester.platformDispatcher.platformBrightnessTestValue = Brightness.dark;
     await tester.pumpAndSettle();
     expect(surface(), AppColorTokens.darkBackground);
+    await tester.pumpWidget(const SizedBox.shrink());
+    container.dispose();
   });
 
   testWidgets('splash uses the same explicit and system backgrounds as the app', (tester) async {
@@ -152,7 +247,10 @@ void main() {
       final theme = AppTheme(mode, 'Montserrat');
       for (final systemDark in [true, false]) {
         final dark =
-            mode == AppThemeMode.dark || mode == AppThemeMode.amoled || (mode == AppThemeMode.system && systemDark);
+            mode == AppThemeMode.dark ||
+            mode == AppThemeMode.newYear ||
+            mode == AppThemeMode.amoled ||
+            (mode == AppThemeMode.system && systemDark);
         final material = dark ? theme.darkTheme(null) : theme.lightTheme(null);
         expect(
           theme.cupertinoThemeData(systemDark, null, null).scaffoldBackgroundColor,
@@ -163,10 +261,11 @@ void main() {
   });
 }
 
-Future<ProviderContainer> themeContainer(SharedPreferences prefs) async {
+Future<ProviderContainer> themeContainer(SharedPreferences prefs, {DateTime Function()? now}) async {
   final container = ProviderContainer(
     overrides: [
       sharedPreferencesProvider.overrideWith((ref) => prefs),
+      themeClockProvider.overrideWithValue(now ?? () => DateTime(2026, 6)),
       translationsProvider.overrideWith((ref) => TranslationsRu()),
     ],
   );

@@ -115,7 +115,8 @@ class RecentSettingsNotifier extends Notifier<RecentSettingsSection?> {
     }
 
     ref.listen(localePreferencesProvider, onGeneral);
-    ref.listen(themePreferencesProvider, onGeneral);
+    // A calendar rollover is not a settings edit.
+    ref.listen(themeSelectionProvider, onGeneral);
     ref.listen(Preferences.silentStart, onGeneral);
     ref.listen(Preferences.remoteNotifications, onGeneral);
     ref.listen(Preferences.dynamicNotification, onGeneral);

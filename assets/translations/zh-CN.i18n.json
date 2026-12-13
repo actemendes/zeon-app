@@ -74,6 +74,7 @@
   "buttonAppearance": {
     "title": "按钮外观",
     "chooseMood": "选择风格",
+    "newYearHint": "新年主题在首页显示装饰彩球。切换主题即可看到已保存的按钮。",
     "intro": "使用预设或自己的图片\n为每种连接状态设置外观。",
     "standard": "默认",
     "kawaii": "可爱风",
@@ -733,6 +734,7 @@
           "light": "浅色模式",
           "black": "纯黑模式",
           "graphite": "石墨黑",
+          "newYear": "新年",
           "amoled": "AMOLED"
         },
         "enableAnalytics": "启用分析",

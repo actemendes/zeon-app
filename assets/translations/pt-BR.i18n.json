@@ -74,6 +74,7 @@
   "buttonAppearance": {
     "title": "Aparência do botão",
     "chooseMood": "Escolha um estilo",
+    "newYearHint": "O tema de Ano Novo exibe uma bola de Natal no início. Mude o tema para ver o botão salvo.",
     "intro": "Um conjunto pronto ou suas imagens\npara cada estado da conexão.",
     "standard": "Padrão",
     "kawaii": "Kawaii",
@@ -735,6 +736,7 @@
           "light": "Modo claro",
           "black": "Modo preto",
           "graphite": "Grafite",
+          "newYear": "Ano Novo",
           "amoled": "AMOLED"
         },
         "enableAnalytics": "Ativar análise de dados",

@@ -72,11 +72,7 @@ class _BootstrapSplashScreenState extends State<BootstrapSplashScreen> with Tick
   @override
   Widget build(BuildContext context) {
     final platformBrightness = MediaQuery.platformBrightnessOf(context);
-    final isDark = switch (widget.themeMode) {
-      AppThemeMode.dark || AppThemeMode.amoled => true,
-      AppThemeMode.light => false,
-      AppThemeMode.system => platformBrightness == Brightness.dark,
-    };
+    final isDark = widget.themeMode.isDark(platformBrightness == Brightness.dark);
     final backgroundColor = !isDark
         ? _lightBackground
         : widget.themeMode == AppThemeMode.amoled

@@ -74,6 +74,7 @@
   "buttonAppearance": {
     "title": "按鈕外觀",
     "chooseMood": "選擇風格",
+    "newYearHint": "新年主題會在首頁顯示裝飾彩球。切換主題即可看到已儲存的按鈕。",
     "intro": "使用預設或自己的圖片\n為每種連線狀態設定外觀。",
     "standard": "預設",
     "kawaii": "可愛風",
@@ -733,6 +734,7 @@
           "light": "淺色模式",
           "black": "純黑模式",
           "graphite": "石墨黑",
+          "newYear": "新年",
           "amoled": "AMOLED"
         },
         "enableAnalytics": "啟用分析",

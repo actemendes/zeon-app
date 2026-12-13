@@ -21,8 +21,19 @@ import 'package:zeon/singbox/model/singbox_config_enum.dart';
 
 const _connectionTransitionDuration = Duration(milliseconds: 460);
 
+extension ButtonPicturePhase on MainVpnButtonState {
+  ButtonPhase get picturePhase => switch (visualState) {
+    MainVpnButtonVisualState.connected => ButtonPhase.connected,
+    MainVpnButtonVisualState.loading when !isStopping => ButtonPhase.connecting,
+    _ => ButtonPhase.idle,
+  };
+}
+
 class ConnectionButton extends ConsumerWidget {
-  const ConnectionButton({super.key, this.faceKey, this.showStatus = true});
+  const ConnectionButton({super.key, this.faceKey, this.showStatus = true, this.appearanceOverride});
+
+  static const diameter = 230.0;
+  final ButtonAppearance? appearanceOverride;
 
   final GlobalKey? faceKey;
   final bool showStatus;
@@ -49,7 +60,7 @@ class ConnectionButton extends ConsumerWidget {
 
     return MainVpnButtonView(
       autofocus: true,
-      appearance: ref.watch(buttonAppearanceProvider).valueOrNull ?? const ButtonAppearance(),
+      appearance: appearanceOverride ?? ref.watch(buttonAppearanceProvider).valueOrNull ?? const ButtonAppearance(),
       faceKey: faceKey,
       showStatus: showStatus,
       onTap: buttonState.enabled
@@ -225,11 +236,7 @@ class _MainVpnButtonViewState extends State<MainVpnButtonView> {
                       focusNode: _focusNode,
                       diameter: _ConnectionButtonFace.outerSize,
                       appearance: appearance,
-                      phase: switch (state.visualState) {
-                        MainVpnButtonVisualState.connected => ButtonPhase.connected,
-                        MainVpnButtonVisualState.loading when !state.isStopping => ButtonPhase.connecting,
-                        _ => ButtonPhase.idle,
-                      },
+                      phase: state.picturePhase,
                       onPressed: state.enabled ? onTap : null,
                     ),
                   )
@@ -345,7 +352,7 @@ class _ConnectionButtonFace extends StatefulWidget {
     required this.isStopping,
   });
 
-  static const double outerSize = 230;
+  static const double outerSize = ConnectionButton.diameter;
   static const double glyphDiameter = 47;
 
   final VoidCallback? onTap;

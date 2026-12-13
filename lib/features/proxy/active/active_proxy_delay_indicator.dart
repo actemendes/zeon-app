@@ -142,8 +142,8 @@ class _CompactPingState extends State<_CompactPing> {
       duration: duration,
       curve: Curves.easeInOut,
       alignment: Alignment.centerLeft,
-      child: SizedBox(
-        height: 24,
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(minHeight: 24),
         child: Row(
           mainAxisSize: MainAxisSize.min,
           children: [

@@ -138,7 +138,9 @@ class AppTheme {
         navBarSelectedIconColor: AppColorTokens.amoledSurfaceAlt,
         navBarUnselectedColor: AppColorTokens.darkTextMuted,
         navBarIndicatorColor: _darkAccentPrimary,
-        homeVisualTheme: HomeVisualTheme.graphite,
+        homeVisualTheme: mode == AppThemeMode.newYear
+            ? HomeVisualTheme.graphite.copyWith(newYear: true)
+            : HomeVisualTheme.graphite,
       );
     }
     return _buildThemeData(
@@ -152,11 +154,7 @@ class AppTheme {
   }
 
   CupertinoThemeData cupertinoThemeData(bool sysDark, ColorScheme? lightColorScheme, ColorScheme? darkColorScheme) {
-    final bool isDark = switch (mode) {
-      AppThemeMode.system => sysDark,
-      AppThemeMode.light => false,
-      AppThemeMode.dark || AppThemeMode.amoled => true,
-    };
+    final isDark = mode.isDark(sysDark);
     final def = CupertinoThemeData(brightness: isDark ? Brightness.dark : Brightness.light);
     // final def = CupertinoThemeData(brightness: Brightness.dark);
 

@@ -74,6 +74,7 @@
   "buttonAppearance": {
     "title": "Tampilan tombol",
     "chooseMood": "Pilih gaya",
+    "newYearHint": "Tema Tahun Baru menampilkan bola hias di Beranda. Ganti tema untuk melihat tombol tersimpan.",
     "intro": "Paket bawaan atau gambar Anda\nuntuk setiap status koneksi.",
     "standard": "Standar",
     "kawaii": "Kawaii",
@@ -734,6 +735,7 @@
           "light": "Mode terang",
           "black": "Mode hitam",
           "graphite": "Grafit",
+          "newYear": "Tahun Baru",
           "amoled": "AMOLED"
         },
         "enableAnalytics": "Aktifkan analitik",

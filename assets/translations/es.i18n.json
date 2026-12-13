@@ -74,6 +74,7 @@
   "buttonAppearance": {
     "title": "Aspecto del botón",
     "chooseMood": "Elige un estilo",
+    "newYearHint": "El tema de Año Nuevo muestra una esfera en Inicio. Cambia de tema para ver tu botón guardado.",
     "intro": "Un conjunto predefinido o tus imágenes\npara cada estado de conexión.",
     "standard": "Estándar",
     "kawaii": "Kawaii",
@@ -735,6 +736,7 @@
           "light": "Modo claro",
           "black": "Modo negro",
           "graphite": "Grafito",
+          "newYear": "Año Nuevo",
           "amoled": "AMOLED"
         },
         "enableAnalytics": "Habilitar análisis",

@@ -73,6 +73,8 @@ class _AppContent extends HookConsumerWidget with WidgetsBindingObserver, PresLo
     final coreService = ref.read(zeonCoreServiceProvider);
     coreService.recordAppResume();
     WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!ref.context.mounted) return;
+      ref.invalidate(themePreferencesProvider);
       unawaited(coreService.init());
       ref.invalidate(activeProxyNotifierProvider);
       if (isOnPauseCalled && PlatformUtils.isAndroid) ref.invalidate(perAppProxyServiceProvider);

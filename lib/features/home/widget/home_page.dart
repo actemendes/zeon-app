@@ -1,5 +1,6 @@
 import 'package:dartx/dartx.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart' show rootBundle;
 import 'package:flutter_hooks/flutter_hooks.dart';
 import 'package:go_router/go_router.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
@@ -7,11 +8,15 @@ import 'package:intl/intl.dart';
 import 'package:zeon/core/localization/translations.dart';
 import 'package:zeon/core/router/bottom_sheets/bottom_sheets_notifier.dart';
 import 'package:zeon/core/router/go_router/helper/active_breakpoint_notifier.dart';
+import 'package:zeon/core/theme/theme_extensions.dart';
 import 'package:zeon/core/ui/ui_names.dart';
+import 'package:zeon/features/button_appearance/button_appearance.dart';
 import 'package:zeon/features/home/notifier/home_connection_state_provider.dart';
 import 'package:zeon/features/home/widget/connection_button.dart';
 import 'package:zeon/features/home/widget/home_connection_layout.dart';
 import 'package:zeon/features/home/widget/home_premium_access_button.dart';
+import 'package:zeon/features/home/widget/new_year/bauble.dart';
+import 'package:zeon/features/home/widget/new_year/new_year_scene.dart';
 import 'package:zeon/features/home/widget/world_map_background.dart';
 import 'package:zeon/features/home_tips/home_tip_card.dart';
 import 'package:zeon/features/home_tips/home_tip_provider.dart';
@@ -199,7 +204,9 @@ class HomePage extends HookConsumerWidget {
   }
 }
 
-class _HomeConnectionBody extends StatelessWidget {
+final newYearButtonProvider = FutureProvider.autoDispose<ButtonAppearance>((ref) => baubleAppearance(rootBundle));
+
+class _HomeConnectionBody extends ConsumerWidget {
   const _HomeConnectionBody({
     required this.buttonFaceKey,
     required this.desktop,
@@ -216,52 +223,75 @@ class _HomeConnectionBody extends StatelessWidget {
   final Widget header;
 
   @override
-  Widget build(BuildContext context) => LayoutBuilder(
-    builder: (context, constraints) {
-      return SingleChildScrollView(
-        physics: const ClampingScrollPhysics(),
-        child: HomeConnectionLayout(
-          key: const ValueKey('home_canvas'),
-          viewportHeight: constraints.maxHeight,
-          desktop: desktop,
-          compact: compactHeight,
-          header: header,
-          dial: compactHeight
-              ? SizedBox.square(
-                  dimension: constraints.maxHeight < 340 ? 140 : 180,
-                  child: FittedBox(child: ConnectionButton(faceKey: buttonFaceKey, showStatus: false)),
-                )
-              : ConnectionButton(faceKey: buttonFaceKey, showStatus: false),
-          status: desktop || compactHeight
-              ? Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    _HomeConnectionPanel(showPremium: desktop || tablet),
-                    if (compactHeight && secure) const _HomeSecureCaption(),
-                  ],
-                )
-              : Center(
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [const _HomeMobileStatus(), if (secure) const _HomeSecureCaption()],
+  Widget build(BuildContext context, WidgetRef ref) {
+    final festive = Theme.of(context).extension<HomeVisualTheme>()?.newYear ?? false;
+    final bauble = festive ? ref.watch(newYearButtonProvider).valueOrNull : null;
+    final phase = festive ? ref.watch(homeConnectionStateProvider).picturePhase : null;
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final diameter = compactHeight ? (constraints.maxHeight < 340 ? 140.0 : 180.0) : ConnectionButton.diameter;
+        final button = ConnectionButton(faceKey: buttonFaceKey, showStatus: false, appearanceOverride: bauble);
+        final dial = compactHeight
+            ? SizedBox.square(
+                dimension: diameter,
+                child: FittedBox(child: button),
+              )
+            : button;
+        final content = SingleChildScrollView(
+          physics: const ClampingScrollPhysics(),
+          child: HomeConnectionLayout(
+            key: const ValueKey('home_canvas'),
+            viewportHeight: constraints.maxHeight,
+            desktop: desktop,
+            compact: compactHeight,
+            header: header,
+            dial: phase == null
+                ? dial
+                : NewYearDial(
+                    diameter: diameter,
+                    viewportHeight: constraints.maxHeight,
+                    compact: compactHeight,
+                    child: dial,
                   ),
-                ),
-          footer: desktop || compactHeight
-              ? const SizedBox.shrink()
-              : Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    if (PlatformUtils.isWindows)
-                      _HomeQuickSettingsButton(label: MaterialLocalizations.of(context).showMenuTooltip),
-                    const ActiveProxyFooter(margin: EdgeInsets.zero),
-                    if (tablet) const HomePremiumAccessButton(padding: EdgeInsets.only(top: 12)),
-                  ],
-                ),
-        ),
-      );
-    },
-  );
+            status: desktop || compactHeight
+                ? Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      _HomeConnectionPanel(showPremium: desktop || tablet),
+                      if (compactHeight && secure) const _HomeSecureCaption(),
+                    ],
+                  )
+                : Center(
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [const _HomeMobileStatus(), if (secure) const _HomeSecureCaption()],
+                    ),
+                  ),
+            footer: desktop || compactHeight
+                ? const SizedBox.shrink()
+                : Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      if (PlatformUtils.isWindows)
+                        _HomeQuickSettingsButton(label: MaterialLocalizations.of(context).showMenuTooltip),
+                      const ActiveProxyFooter(margin: EdgeInsets.zero),
+                      if (tablet) const HomePremiumAccessButton(padding: EdgeInsets.only(top: 12)),
+                    ],
+                  ),
+          ),
+        );
+        if (phase == null) return content;
+        return Stack(
+          fit: StackFit.expand,
+          children: [
+            NewYearScene(phase: phase, diameter: diameter, compact: compactHeight),
+            content,
+          ],
+        );
+      },
+    );
+  }
 }
 
 bool _hasSecureConnection(WidgetRef ref) {

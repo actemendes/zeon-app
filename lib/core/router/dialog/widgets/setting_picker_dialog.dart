@@ -73,6 +73,7 @@ class SettingPickerDialog<T> extends HookConsumerWidget with PresLogger {
           AppThemeMode.light => const Color(0xffe2e6eb),
           AppThemeMode.dark => const Color(0xff252730),
           AppThemeMode.amoled => Colors.black,
+          AppThemeMode.newYear => const Color(0xff003d32),
         },
       ),
       child: Icon(
@@ -81,9 +82,14 @@ class SettingPickerDialog<T> extends HookConsumerWidget with PresLogger {
           AppThemeMode.light => Icons.light_mode_rounded,
           AppThemeMode.dark => Icons.dark_mode_rounded,
           AppThemeMode.amoled => Icons.nights_stay_rounded,
+          AppThemeMode.newYear => Icons.ac_unit_rounded,
         },
         size: 18,
-        color: mode == AppThemeMode.light ? const Color(0xff454d58) : cs.onSurfaceVariant,
+        color: switch (mode) {
+          AppThemeMode.light => const Color(0xff454d58),
+          AppThemeMode.newYear => const Color(0xffffeabc),
+          _ => cs.onSurfaceVariant,
+        },
       ),
     );
   }
