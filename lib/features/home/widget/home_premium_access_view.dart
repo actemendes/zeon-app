@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 import 'package:zeon/core/theme/theme_extensions.dart';
 import 'package:zeon/core/widget/keyboard_focus_outline.dart';
@@ -51,12 +53,14 @@ class HomePremiumAccessView extends StatelessWidget {
     Widget text(Color color) => Center(
       child: Padding(
         padding: const EdgeInsets.symmetric(horizontal: 12),
-        child: Text(
-          label.toUpperCase(),
-          textAlign: TextAlign.center,
-          maxLines: 1,
-          overflow: TextOverflow.ellipsis,
-          style: textStyle?.copyWith(color: color),
+        child: FittedBox(
+          fit: BoxFit.scaleDown,
+          child: Text(
+            label.toUpperCase(),
+            textAlign: TextAlign.center,
+            maxLines: 1,
+            style: textStyle?.copyWith(color: color),
+          ),
         ),
       ),
     );
@@ -69,7 +73,7 @@ class HomePremiumAccessView extends StatelessWidget {
         child: ClipRRect(
           borderRadius: BorderRadius.circular(16),
           child: SizedBox(
-            height: 35.19,
+            height: math.max(35.19, MediaQuery.textScalerOf(context).scale(18) + 12),
             child: TweenAnimationBuilder<double>(
               tween: Tween(begin: progress, end: progress),
               duration: MediaQuery.disableAnimationsOf(context) ? Duration.zero : const Duration(milliseconds: 200),

@@ -3,9 +3,10 @@ import 'dart:math' as math;
 import 'package:flutter/rendering.dart';
 import 'package:flutter/widgets.dart';
 
-/// Centres the dial vertically, or places it beside the controls in short
-/// landscape windows. Scrolling is needed only when the measured content cannot fit.
+/// Centres the dial when possible. A tall desktop panel can use spare space
+/// above the dial before the page needs to scroll.
 class HomeConnectionLayout extends MultiChildRenderObjectWidget {
+  // Paint any overhanging decoration (the ornament hanger) behind the header.
   HomeConnectionLayout({
     super.key,
     required this.viewportHeight,
@@ -15,7 +16,7 @@ class HomeConnectionLayout extends MultiChildRenderObjectWidget {
     required Widget dial,
     required Widget status,
     required Widget footer,
-  }) : super(children: [header, dial, status, footer]);
+  }) : super(children: [dial, header, status, footer]);
 
   final double viewportHeight;
   final bool desktop;
@@ -58,8 +59,8 @@ class _HomeConnectionRenderBox extends RenderBox
   @override
   void performLayout() {
     final children = getChildrenAsList();
-    final header = children[0];
-    final dial = children[1];
+    final dial = children[0];
+    final header = children[1];
     final status = children[2];
     final footer = children[3];
     final width = constraints.maxWidth;
@@ -107,16 +108,20 @@ class _HomeConnectionRenderBox extends RenderBox
     // scrolling. Keep the ring centred and leave room for the status.
     final statusGap = (_viewportHeight / 2 - lowerContent).clamp(12.0, _desktop ? 16.0 : 24.0);
     final bottomSpace = lowerContent + statusGap;
-    final height = math.max(_viewportHeight, 2.0 * math.max(topSpace, bottomSpace));
+    final minimumHeight = _desktop ? topSpace + bottomSpace : 2.0 * math.max(topSpace, bottomSpace);
+    final height = math.max(_viewportHeight, minimumHeight);
     size = constraints.constrain(Size(width, height));
 
     void place(RenderBox child, double x, double y) {
       (child.parentData! as _HomeParentData).offset = Offset(x, y);
     }
 
+    final centerY = _desktop
+        ? (size.height / 2).clamp(topSpace, math.max(topSpace, size.height - bottomSpace))
+        : size.height / 2;
     place(header, 16, 24);
-    place(dial, (width - dial.size.width) / 2, size.height / 2 - halfDial);
-    place(status, (width - status.size.width) / 2, size.height / 2 + halfDial + statusGap);
+    place(dial, (width - dial.size.width) / 2, centerY - halfDial);
+    place(status, (width - status.size.width) / 2, centerY + halfDial + statusGap);
     place(footer, 16, size.height - 16 - footer.size.height);
   }
 

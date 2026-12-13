@@ -73,7 +73,13 @@ class HomePage extends HookConsumerWidget {
     }, [isUpdatingProfile, reduceMotion, refreshAnimationController]);
     final breakpoint = Breakpoint(context);
     final mediaSize = MediaQuery.sizeOf(context);
-    final compactHeight = mediaSize.width > mediaSize.height && mediaSize.height < Breakpoint.compactHeight;
+    // Reserve room for the server and Premium rows in a short desktop
+    // window. Switch to the existing landscape layout for large text too.
+    final extraText = (MediaQuery.textScalerOf(context).scale(16) - 16).clamp(0.0, 16.0);
+    final shortDesktopHeight = (breakpoint.isTablet() ? 640 : 600) + 7 * extraText;
+    final compactHeight = breakpoint.isDesktop() || (PlatformUtils.isDesktop && breakpoint.isTablet())
+        ? mediaSize.height - MediaQuery.paddingOf(context).vertical < shortDesktopHeight
+        : mediaSize.width > mediaSize.height && mediaSize.height < Breakpoint.compactHeight;
     final subscriptionName = switch (activeProfile) {
       AsyncData(value: final profile?) when parseProfileName(profile.name).isNotBlank => parseProfileName(profile.name),
       _ => "anonymous",
@@ -119,13 +125,18 @@ class HomePage extends HookConsumerWidget {
                         ),
                         if (!breakpoint.isMobile() && syncStatusText.isNotEmpty) ...[
                           const SizedBox(width: 12),
-                          Text(
-                            syncStatusText,
-                            style: TextStyle(
-                              fontFamily: 'Montserrat',
-                              fontSize: 13,
-                              fontWeight: FontWeight.w500,
-                              color: theme.colorScheme.onSurfaceVariant.withAlpha(217),
+                          ConstrainedBox(
+                            constraints: BoxConstraints(maxWidth: constraints.maxWidth / 3),
+                            child: Text(
+                              syncStatusText,
+                              maxLines: 2,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                fontFamily: 'Montserrat',
+                                fontSize: 13,
+                                fontWeight: FontWeight.w500,
+                                color: theme.colorScheme.onSurfaceVariant.withAlpha(217),
+                              ),
                             ),
                           ),
                         ],
@@ -242,7 +253,7 @@ class _HomeConnectionBody extends ConsumerWidget {
           child: HomeConnectionLayout(
             key: const ValueKey('home_canvas'),
             viewportHeight: constraints.maxHeight,
-            desktop: desktop,
+            desktop: desktop || (tablet && PlatformUtils.isDesktop),
             compact: compactHeight,
             header: header,
             dial: phase == null
@@ -285,7 +296,7 @@ class _HomeConnectionBody extends ConsumerWidget {
         return Stack(
           fit: StackFit.expand,
           children: [
-            NewYearScene(phase: phase, diameter: diameter, compact: compactHeight),
+            NewYearScene(phase: phase, diameter: diameter, compact: compactHeight, dialKey: buttonFaceKey),
             content,
           ],
         );
@@ -416,18 +427,36 @@ class _HomeConnectionPanel extends ConsumerWidget {
         children: [
           ConstrainedBox(
             constraints: const BoxConstraints(minHeight: 40),
-            child: Row(
-              children: isConnected
-                  ? [
-                      const Expanded(
-                        child: Align(alignment: Alignment.centerLeft, child: ActiveProxyDelayIndicator(compact: true)),
-                      ),
-                      Expanded(flex: 2, child: status),
-                      Expanded(
-                        child: Align(alignment: Alignment.centerRight, child: quickSettings),
-                      ),
-                    ]
-                  : [const SizedBox(width: 40), Expanded(child: status), SizedBox(width: 40, child: quickSettings)],
+            child: LayoutBuilder(
+              builder: (context, bounds) {
+                const ping = ActiveProxyDelayIndicator(compact: true);
+                final textScale = MediaQuery.textScalerOf(context).scale(16) / 16;
+                if (isConnected && bounds.maxWidth < 300 * textScale) {
+                  return Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      status,
+                      Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [ping, quickSettings]),
+                    ],
+                  );
+                }
+                return Row(
+                  children: isConnected
+                      ? [
+                          const Expanded(
+                            child: Align(
+                              alignment: Alignment.centerLeft,
+                              child: FittedBox(fit: BoxFit.scaleDown, child: ping),
+                            ),
+                          ),
+                          Expanded(flex: 2, child: status),
+                          Expanded(
+                            child: Align(alignment: Alignment.centerRight, child: quickSettings),
+                          ),
+                        ]
+                      : [const SizedBox(width: 40), Expanded(child: status), SizedBox(width: 40, child: quickSettings)],
+                );
+              },
             ),
           ),
           if (isConnected) ...[
@@ -557,7 +586,7 @@ class _HomeAppBarTitle extends StatelessWidget {
     return LayoutBuilder(
       builder: (context, constraints) {
         var nameWraps = false;
-        if ((mobile || compact) && constraints.hasBoundedWidth) {
+        if ((mobile || compact || MediaQuery.textScalerOf(context).scale(18) > 18) && constraints.hasBoundedWidth) {
           final painter = TextPainter(
             text: TextSpan(text: name, style: DefaultTextStyle.of(context).style.merge(nameStyle)),
             maxLines: 1,

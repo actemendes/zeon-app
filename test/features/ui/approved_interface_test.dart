@@ -30,9 +30,11 @@ import 'package:zeon/features/connection/model/connection_status.dart';
 import 'package:zeon/features/connection/notifier/connection_notifier.dart';
 import 'package:zeon/features/home/model/main_vpn_button_state.dart';
 import 'package:zeon/features/home/notifier/home_connection_state_provider.dart';
+import 'package:zeon/features/home/widget/connection_button.dart';
 import 'package:zeon/features/home/widget/home_page.dart';
+import 'package:zeon/features/home/widget/home_premium_access_view.dart';
+import 'package:zeon/features/home/widget/new_year/bauble.dart';
 import 'package:zeon/features/home_tips/home_tip_controller.dart';
-import 'package:zeon/features/settings/notifier/recent_settings_notifier.dart';
 import 'package:zeon/features/home_tips/home_tip_provider.dart';
 import 'package:zeon/features/profile/model/profile_entity.dart';
 import 'package:zeon/features/profile/notifier/active_profile_notifier.dart';
@@ -43,6 +45,7 @@ import 'package:zeon/features/profile/overview/profiles_notifier.dart';
 import 'package:zeon/features/proxy/active/active_proxy_notifier.dart';
 import 'package:zeon/features/proxy/overview/proxies_overview_notifier.dart';
 import 'package:zeon/features/settings/data/config_option_repository.dart';
+import 'package:zeon/features/settings/notifier/recent_settings_notifier.dart';
 import 'package:zeon/features/settings/overview/sections/dns_options_page.dart';
 import 'package:zeon/features/settings/overview/sections/general_page.dart';
 import 'package:zeon/features/settings/overview/sections/inbound_options_page.dart';
@@ -114,6 +117,76 @@ void main() {
       });
     }
   }
+  for (final (width, height, scale, mode) in [
+    (906, 641, 1.0, AppThemeMode.light),
+    (868, 668, 1.0, AppThemeMode.dark),
+    (906, 641, 1.0, AppThemeMode.newYear),
+    (868, 568, 1.0, AppThemeMode.dark),
+    (800, 600, 1.0, AppThemeMode.dark),
+    (906, 641, 1.3, AppThemeMode.light),
+    (906, 641, 2.0, AppThemeMode.dark),
+    (1200, 810, 1.0, AppThemeMode.newYear),
+  ]) {
+    testWidgets('Desktop Home keeps Premium visible at $width x $height, $scale, $mode', (tester) async {
+      final theme = AppTheme(mode, 'Montserrat');
+      final bauble = mode == AppThemeMode.newYear ? await tester.runAsync(() => baubleAppearance(rootBundle)) : null;
+      final container = await pumpPage(
+        tester,
+        Theme(
+          data: mode == AppThemeMode.light ? theme.lightTheme(null) : theme.darkTheme(null),
+          child: Row(
+            children: [
+              NavigationRail(
+                extended: width >= 840,
+                selectedIndex: 0,
+                destinations: const [
+                  NavigationRailDestination(icon: Icon(Icons.power_settings_new_rounded), label: Text('Главная')),
+                  NavigationRailDestination(icon: Icon(Icons.settings_rounded), label: Text('Настройки')),
+                  NavigationRailDestination(icon: Icon(Icons.person_rounded), label: Text('Профиль')),
+                  NavigationRailDestination(icon: Icon(Icons.info_rounded), label: Text('О программе')),
+                ],
+              ),
+              const Expanded(child: HomePage()),
+            ],
+          ),
+        ),
+        size: Size(width.toDouble(), height.toDouble()),
+        scale: scale,
+      );
+      container.read(recentSettingsNotifierProvider.notifier).record(RecentSettingsSection.tlsTricks);
+      final fixture = container.read(activeProfileProvider).requireValue! as RemoteProfileEntity;
+      final premium = fixture.copyWith(
+        url: 'https://zeon-vps.link/open/fixture',
+        name: 'Demo Profile 153',
+        subInfo: fixture.subInfo!.copyWith(expire: DateTime.now().add(const Duration(days: 27, minutes: 30))),
+      );
+      container.read(activeProfileProvider.notifier).state = AsyncData(premium);
+      await tester.runAsync(() => Future<void>.delayed(Duration.zero));
+      await tester.pumpAndSettle();
+      if (bauble != null) {
+        await tester.runAsync(() async {
+          for (final picture in bauble.pictures.values) {
+            await precacheImage(picture.image, tester.element(find.byType(HomePage)));
+          }
+        });
+        await tester.pumpAndSettle();
+      }
+      final panel = tester.getRect(find.byKey(const ValueKey('home_desktop_connection_panel')));
+      final banner = tester.getRect(find.byType(HomePremiumAccessView));
+      final header = tester.getRect(find.byKey(const ValueKey('home_header_panel')));
+      final dial = tester.getRect(find.byType(ConnectionButton));
+      await capture(tester, 'desktop-premium-$width-$height-$scale-${mode.name}');
+      expect(tester.takeException(), isNull);
+      expect(banner.bottom, lessThan(panel.bottom));
+      expect(panel.bottom, lessThanOrEqualTo(height - 12));
+      expect(dial.top, greaterThan(header.bottom));
+      expect(dial.overlaps(panel), isFalse);
+      expect(tester.getSize(find.byKey(const ValueKey('home_canvas'))).height, height.toDouble());
+      expect(find.byType(HomePremiumAccessView).hitTestable(), findsOneWidget);
+      container.read(activeProfileProvider.notifier).state = AsyncData(fixture);
+      await tester.pumpAndSettle();
+    });
+  }
   for (final size in [const Size(740, 336), const Size(852, 393), const Size(1024, 450)]) {
     testWidgets('landscape home keeps dial left of server without scrolling $size', (tester) async {
       await pumpPage(
@@ -133,11 +206,7 @@ void main() {
     });
   }
   testWidgets('desktop home reveals recent settings button when setting modified', (tester) async {
-    final container = await pumpPage(
-      tester,
-      const HomePage(),
-      size: const Size(1000, 800),
-    );
+    final container = await pumpPage(tester, const HomePage(), size: const Size(1000, 800));
     expect(find.byKey(const ValueKey('home_recent_settings')), findsNothing);
 
     container.read(recentSettingsNotifierProvider.notifier).record(RecentSettingsSection.routing);

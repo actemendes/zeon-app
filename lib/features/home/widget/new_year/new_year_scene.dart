@@ -62,10 +62,12 @@ class NewYearScene extends StatefulWidget {
     required this.phase,
     required this.diameter,
     required this.compact,
+    this.dialKey,
     this.still = false,
   });
 
   final ButtonPhase phase;
+  final GlobalKey? dialKey;
   final double diameter;
   final bool compact;
   final bool still;
@@ -114,6 +116,15 @@ class _NewYearSceneState extends State<NewYearScene> with SingleTickerProviderSt
     }
   }
 
+  // The desktop panel can move the dial up when it grows. Read the actual
+  // centre at paint time, after layout, just like the map's connection waves.
+  Offset? _dialCenter() {
+    final face = widget.dialKey?.currentContext?.findRenderObject();
+    final scene = context.findRenderObject();
+    if (face is! RenderBox || scene is! RenderBox || !face.hasSize || !face.attached || !scene.hasSize) return null;
+    return scene.globalToLocal(face.localToGlobal(face.size.center(Offset.zero)));
+  }
+
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
@@ -136,7 +147,7 @@ class _NewYearSceneState extends State<NewYearScene> with SingleTickerProviderSt
               ),
               RepaintBoundary(
                 child: CustomPaint(
-                  painter: _Snowfall(_snow, widget.diameter, widget.compact),
+                  painter: _Snowfall(_snow, widget.diameter, widget.compact, _dialCenter),
                   willChange: _snow.isAnimating,
                 ),
               ),
@@ -222,9 +233,10 @@ class _Branches extends CustomPainter {
 }
 
 class _Snowfall extends CustomPainter {
-  _Snowfall(this.time, this.diameter, this.compact) : super(repaint: time);
+  _Snowfall(this.time, this.diameter, this.compact, this.dialCenter) : super(repaint: time);
 
   final Animation<double> time;
+  final Offset? Function() dialCenter;
   final double diameter;
   final bool compact;
 
@@ -247,7 +259,7 @@ class _Snowfall extends CustomPainter {
   @override
   void paint(Canvas c, Size size) {
     if (size.isEmpty) return;
-    final center = _center(size, compact);
+    final center = dialCenter() ?? _center(size, compact);
     final angle = time.value * 2 * math.pi;
     final count = math.min(_flakes.length, (size.width * size.height / 1550).ceil());
     final pen = Paint();
@@ -276,5 +288,5 @@ class _Snowfall extends CustomPainter {
   }
 
   @override
-  bool shouldRepaint(_Snowfall old) => old.time != time || old.diameter != diameter || old.compact != compact;
+  bool shouldRepaint(_Snowfall old) => true; // The measured dial can move while motion is reduced.
 }
