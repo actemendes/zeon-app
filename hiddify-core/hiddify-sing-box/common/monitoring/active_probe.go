@@ -129,13 +129,13 @@ func (m *OutboundMonitoring) ProbeActiveOutbound(parent context.Context, tag str
 	}
 	if err != nil {
 		result.History = m.newActiveProbeFailure(tag, previous, err)
-		result.History.InternetDelay = sample.InternetDelay
 		return result, err
 	}
 
 	history := adapter.URLTestHistory{
 		Time:              time.Now(),
 		Delay:             delay,
+		InternetDelay:     sample.InternetDelay,
 		IpInfo:            previous.IpInfo,
 		Success:           true,
 		ErrorType:         urltest.ErrorTypeNone,

@@ -326,13 +326,9 @@ func NewOutboundMonitoring(ctx context.Context, logger log.ContextLogger, option
 		options.IPv6CapabilityTTL = badoption.Duration(DefaultIPv6CapabilityTTL)
 	}
 
-	cloned := append([]string(nil), options.URLs...)
+	cloned := append([]string(nil), monitoringTargets(options.URLs)...)
 	if len(cloned) == 0 {
 		cloned = []string{defaultURLTest}
-	} else if cloned[0] == urltest.ZeonHealthURL {
-		// Each leaf already checks both targets. A global retry against a
-		// generic site must never turn an API outage into an AUTO success.
-		cloned = cloned[:1]
 	}
 
 	var history adapter.URLTestHistoryStorage
@@ -1991,7 +1987,8 @@ func (m *OutboundMonitoring) runCycle() {
 		}
 	}()
 
-	for idx, _ := range m.urls {
+	targets := monitoringTargets(m.urls)
+	for idx := range targets {
 		outcomes := m.runStage(cycleID, tags)
 		success := 0
 		for _, result := range outcomes {
@@ -1999,7 +1996,7 @@ func (m *OutboundMonitoring) runCycle() {
 				success++
 			}
 		}
-		if success > 0 || idx == len(m.urls)-1 {
+		if success > 0 || idx == len(targets)-1 {
 			m.logCheckGenerationCompleted(cycleID, tags, "background_refresh")
 			// Direct batch events are intentionally non-blocking. Publish one
 			// debounced final snapshot as a delivery backstop if a busy subscriber
@@ -2007,7 +2004,7 @@ func (m *OutboundMonitoring) runCycle() {
 			m.emitGroupEventsForOutbounds(tags)
 			return
 		}
-		m.currentLinkIndex.Store((m.currentLinkIndex.Load() + 1) % uint32(len(m.urls)))
+		m.currentLinkIndex.Store((m.currentLinkIndex.Load() + 1) % uint32(len(targets)))
 		// A retry against another URL is a new complete cohort. Reusing the
 		// generation would make its successful ping indistinguishable from a
 		// one-server priority retest and could let partial evidence replace the
@@ -2277,9 +2274,9 @@ func normalizeTerminalHistory(tag string, history adapter.URLTestHistory, result
 	statusSuccess := history.URLTestStatus == "" || history.URLTestStatus == urltest.StatusSuccess
 	errorFree := history.ErrorType == "" || history.ErrorType == urltest.ErrorTypeNone
 	validDelay := history.Delay > 0 && history.Delay < TimeoutDelay
-	if resultErr == nil && history.Success && statusSuccess && errorFree && validDelay {
+	if resultErr == nil && history.Success && statusSuccess && errorFree && validDelay &&
+		(history.InternetDelay == 0 || IsInternetOnly(&history)) {
 		history.Success = true
-		history.InternetDelay = 0
 		history.ErrorType = urltest.ErrorTypeNone
 		history.ErrorText = ""
 		history.URLTestStatus = urltest.StatusSuccess
@@ -2287,6 +2284,7 @@ func normalizeTerminalHistory(tag string, history adapter.URLTestHistory, result
 	}
 
 	history.Success = false
+	history.InternetDelay = 0
 	history.URLTestStatus = urltest.StatusFailed
 	history.Delay = TimeoutDelay
 	if history.ErrorType == "" || history.ErrorType == urltest.ErrorTypeNone {
@@ -2337,7 +2335,7 @@ func refreshHealthScore(tag string, history *adapter.URLTestHistory, isFromCache
 	}
 	history.FreshnessPenalty = urltest.CalculateFreshnessPenalty(isFromCache, history.Time)
 	history.PolicyPenalty = urltest.CalculatePolicyPenalty(tag, countryCode)
-	history.HealthScore = urltest.CalculateHealthScoreWithEvidence(
+	score := urltest.CalculateHealthScoreWithEvidence(
 		history.Delay,
 		history.Success,
 		history.ErrorType,
@@ -2349,6 +2347,7 @@ func refreshHealthScore(tag string, history *adapter.URLTestHistory, isFromCache
 		history.UDPPenalty,
 		history.PolicyPenalty,
 	)
+	history.HealthScore = ApplyInternetOnlyPenalty(history, score)
 }
 
 func applyProbeEvidence(tag string, history *adapter.URLTestHistory, previous adapter.URLTestHistory) {
@@ -2382,6 +2381,11 @@ func applyProbeEvidenceWithRecovery(tag string, history *adapter.URLTestHistory,
 		history.RealUserPenalty = clampHealthPenalty(history.RealUserPenalty - 2)
 	}
 	if previous.Success && previous.Delay > 0 && previous.Delay < TimeoutDelay {
+		// Delay to a different endpoint cannot prove a change in jitter.
+		if IsInternetOnly(history) != IsInternetOnly(&previous) {
+			refreshHealthScore(tag, history, history.IsFromCache)
+			return
+		}
 		delta := absInt(int(history.Delay) - int(previous.Delay))
 		stableLimit := max(25, int(previous.Delay)/3)
 		if delta <= stableLimit {
@@ -2561,6 +2565,7 @@ func (m *OutboundMonitoring) applyDynamicHealth(tag string, his *adapter.URLTest
 	}
 	if his.CheckGeneration > 0 && !his.CombinedReady {
 		his.Delay = 0
+		his.InternetDelay = 0
 		his.Success = false
 		his.ErrorType = ""
 		his.ErrorText = ""

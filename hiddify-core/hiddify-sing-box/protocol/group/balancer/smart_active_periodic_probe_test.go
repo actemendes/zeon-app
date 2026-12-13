@@ -63,15 +63,15 @@ func TestPeriodicActiveProbeScoreAdvantageNeedsTwoStableSamples(t *testing.T) {
 	}
 }
 
-func TestPeriodicActiveProbeScoreAdvantageWinsEvenWithMinimalDelayDelta(t *testing.T) {
+func TestPeriodicActiveProbeSmallScoreAdvantageDoesNotDisplaceHealthyRoute(t *testing.T) {
 	active := currentGenerationHealthyHistory(periodicProbeTestGeneration, 90)
 	active.VolatilityPenalty = 9
 	candidate := currentGenerationHealthyHistory(periodicProbeTestGeneration, 85)
 	strategy, history := newPeriodicProbeComparison(active, candidate)
 	started := time.Now().Add(time.Second)
 
-	if delta := getHealthScore("candidate", candidate) - getHealthScore("active", active); delta < smartActiveScoreSwitchMargin {
-		t.Fatalf("fixture score delta=%d, want at least %d", delta, smartActiveScoreSwitchMargin)
+	if delta := getHealthScore("candidate", candidate) - getHealthScore("active", active); delta != 9 {
+		t.Fatalf("fixture score delta=%d, want 9", delta)
 	}
 	if delta := int(active.Delay) - int(candidate.Delay); delta > smartActiveMinimalDelayDelta {
 		t.Fatalf("fixture delay delta=%d, want at most %d", delta, smartActiveMinimalDelayDelta)
@@ -87,22 +87,22 @@ func TestPeriodicActiveProbeScoreAdvantageWinsEvenWithMinimalDelayDelta(t *testi
 	}
 	secondProbe := periodicActiveProbe(started.Add(time.Second), 90)
 	secondProbe.VolatilityPenalty = 9
-	if update := strategy.UpdateActiveProbe("active", secondProbe, history); !update.changed || strategy.Now() != "candidate" {
-		t.Fatalf("score advantage was blocked by minimal delay delta: update=%+v active=%s", update, strategy.Now())
+	if update := strategy.UpdateActiveProbe("active", secondProbe, history); update.changed || strategy.Now() != "active" {
+		t.Fatalf("9 points and 5 ms displaced the active route: update=%+v active=%s", update, strategy.Now())
 	}
 }
 
 func TestPeriodicActiveProbeComparableQualityLargeDelaySwitchesAfterConfirmation(t *testing.T) {
-	active := currentGenerationHealthyHistory(periodicProbeTestGeneration, 149)
-	candidate := currentGenerationHealthyHistory(periodicProbeTestGeneration, 81)
+	active := currentGenerationHealthyHistory(periodicProbeTestGeneration, 240)
+	candidate := currentGenerationHealthyHistory(periodicProbeTestGeneration, 160)
 	strategy, history := newPeriodicProbeComparison(active, candidate)
 	started := time.Now().Add(time.Second)
 
-	first := strategy.UpdateActiveProbe("active", periodicActiveProbe(started, 149), history)
+	first := strategy.UpdateActiveProbe("active", periodicActiveProbe(started, 240), history)
 	if first.changed || strategy.Now() != "active" {
 		t.Fatalf("first comparable-quality sample switched early: update=%+v active=%s", first, strategy.Now())
 	}
-	second := strategy.UpdateActiveProbe("active", periodicActiveProbe(started.Add(time.Second), 149), history)
+	second := strategy.UpdateActiveProbe("active", periodicActiveProbe(started.Add(time.Second), 240), history)
 	if !second.changed || strategy.Now() != "candidate" {
 		t.Fatalf("large delay advantage did not switch: update=%+v active=%s", second, strategy.Now())
 	}
@@ -337,7 +337,7 @@ func TestPeriodicActiveProbeExpiredAvoidAllowsRecoveredBetterServer(t *testing.T
 	}
 }
 
-func TestPeriodicActiveProbePolicyPreferredForeignCandidateIsReachableFromSuspect(t *testing.T) {
+func TestPeriodicActiveProbePolicyDoesNotTrade295MillisecondsForFivePoints(t *testing.T) {
 	active := currentGenerationHealthyHistory(periodicProbeTestGeneration, 55)
 	active.PolicyPenalty = urltest.RussianServerPolicyPenalty
 	candidate := currentGenerationHealthyHistory(periodicProbeTestGeneration, 350)
@@ -360,8 +360,8 @@ func TestPeriodicActiveProbePolicyPreferredForeignCandidateIsReachableFromSuspec
 	}
 	secondProbe := periodicActiveProbe(started.Add(time.Second), 55)
 	secondProbe.PolicyPenalty = urltest.RussianServerPolicyPenalty
-	if update := strategy.UpdateActiveProbe("active", secondProbe, history); !update.changed || strategy.Now() != "candidate" {
-		t.Fatalf("policy-preferred foreign candidate remained unreachable: update=%+v active=%s decision=%+v", update, strategy.Now(), strategy.LastDecision())
+	if update := strategy.UpdateActiveProbe("active", secondProbe, history); update.changed || strategy.Now() != "active" {
+		t.Fatalf("small policy advantage triggered a switch: update=%+v active=%s decision=%+v", update, strategy.Now(), strategy.LastDecision())
 	}
 }
 

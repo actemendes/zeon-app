@@ -63,7 +63,7 @@ func TestSmartActiveColdStartHasNoUnverifiedActive(t *testing.T) {
 	requireDecision(t, strategy, "wait", "")
 }
 
-func TestSmartActiveColdStartProgressivelyImprovesWithinFullGeneration(t *testing.T) {
+func TestSmartActiveColdStartKeepsFirstRouteUntilPoolSettles(t *testing.T) {
 	strategy := newSmartActiveWithTags("a", "b", "c")
 	if got := strategy.Now(); got != "" {
 		t.Fatalf("initial active=%s, want no selection", got)
@@ -107,10 +107,10 @@ func TestSmartActiveColdStartProgressivelyImprovesWithinFullGeneration(t *testin
 	}
 
 	ready["a"] = currentGenerationHealthyHistory(11, 180)
-	if !strategy.UpdateOutboundsInfoForCompletedBatch(ready, 11) {
-		t.Fatal("better result from the same startup generation did not improve the active server")
+	if strategy.UpdateOutboundsInfoForCompletedBatch(ready, 11) {
+		t.Fatal("10 ms improvement during startup replaced the verified route")
 	}
-	requireDecision(t, strategy, "switch", "a")
+	requireDecision(t, strategy, "keep", "b")
 	if !strategy.bootstrap {
 		t.Fatal("startup stopped being progressive before the generation settled")
 	}
@@ -174,7 +174,7 @@ func TestSmartActiveColdStartIgnoresStandalonePartialGeneration(t *testing.T) {
 func TestSmartActiveFirstListedResultDoesNotPinStartupSelection(t *testing.T) {
 	strategy := newSmartActiveWithTags("poland", "netherlands", "latvia")
 	history := map[string]*adapter.URLTestHistory{
-		"poland":      currentGenerationHealthyHistory(9, 116),
+		"poland":      currentGenerationHealthyHistory(9, 156),
 		"netherlands": currentGenerationCheckingHistory(9),
 		"latvia":      currentGenerationCheckingHistory(9),
 	}
@@ -188,16 +188,16 @@ func TestSmartActiveFirstListedResultDoesNotPinStartupSelection(t *testing.T) {
 	}
 
 	history["netherlands"] = currentGenerationHealthyHistory(9, 51)
-	if !strategy.UpdateOutboundsInfoForCompletedBatch(history, 9) {
-		t.Fatal("later faster server did not replace the first completed server")
+	if strategy.UpdateOutboundsInfoForCompletedBatch(history, 9) {
+		t.Fatal("intermediate batch displaced a working startup route")
 	}
-	requireDecision(t, strategy, "switch", "netherlands")
+	requireDecision(t, strategy, "keep", "poland")
 
 	history["latvia"] = currentGenerationHealthyHistory(9, 58)
-	if strategy.UpdateOutboundsInfoForCompletedBatch(history, 9) {
-		t.Fatal("slower final result replaced the best-so-far server")
+	if !strategy.UpdateOutboundsInfoForCompletedBatch(history, 9) {
+		t.Fatal("settled pool did not replace the initial route")
 	}
-	requireDecision(t, strategy, "keep", "netherlands")
+	requireDecision(t, strategy, "switch", "netherlands")
 	if strategy.bootstrap {
 		t.Fatal("startup remained open after every server reached a final state")
 	}
@@ -609,10 +609,10 @@ func TestSmartActiveCompletedBatchesProgressOnlyToBetterServer(t *testing.T) {
 		"third":  currentGenerationCheckingHistory(21),
 	}
 
-	if !strategy.UpdateOutboundsInfoForCompletedBatch(history, 21) {
-		t.Fatal("first completed batch did not choose its best server")
+	if strategy.UpdateOutboundsInfoForCompletedBatch(history, 21) {
+		t.Fatal("50 ms improvement at equal quality caused an intermediate switch")
 	}
-	requireDecision(t, strategy, "switch", "second")
+	requireDecision(t, strategy, "keep", "first")
 
 	history["third"] = currentGenerationHealthyHistory(21, 50)
 	if !strategy.UpdateOutboundsInfoForCompletedBatch(history, 21) {
@@ -810,18 +810,18 @@ func TestSmartActiveManualRefreshSwitchesFromGoodToFreshBetterCandidate(t *testi
 	}
 }
 
-func TestSmartActiveManualRefreshSwitchesToRankOneFreshCandidateWithEqualScore(t *testing.T) {
+func TestSmartActiveManualRefreshRejectsSmallGainAtEqualScore(t *testing.T) {
 	strategy := newSmartActiveForTest()
 	active := healthyHistory(76)
 	candidate := healthyHistory(52)
 	if getHealthScore("active", active) != getHealthScore("candidate", candidate) {
 		t.Fatalf("fixture must have equal scores: active=%d candidate=%d", getHealthScore("active", active), getHealthScore("candidate", candidate))
 	}
-	if !strategy.UpdateOutboundsInfoForManualRefresh(histories(active, candidate)) {
-		t.Fatal("expected user refresh to switch to the best fresh candidate when delay delta is meaningful")
+	if strategy.UpdateOutboundsInfoForManualRefresh(histories(active, candidate)) {
+		t.Fatal("user refresh replaced a healthy route for 24 ms")
 	}
-	requireDecision(t, strategy, "switch", "candidate")
-	if decision := strategy.LastDecision(); decision.mode != "user_refresh" || decision.reason != "user_refresh_best_fresh_candidate" {
+	requireDecision(t, strategy, "keep", "active")
+	if decision := strategy.LastDecision(); decision.mode != "user_refresh" || decision.reason != "candidate_advantage_insufficient" {
 		t.Fatalf("unexpected manual refresh decision: %+v", decision)
 	}
 }

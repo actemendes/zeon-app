@@ -23,8 +23,8 @@ type ClashServer interface {
 }
 
 type URLTestHistory struct {
-	// Presentation only. Successful Cloudflare probes cannot qualify a leaf
-	// for automatic selection or replace API delay in the ranking history.
+	// Non-zero only when the verified Cloudflare response supplied Delay in
+	// place of an unavailable ZEON API. Never reuse this proof after restart.
 	InternetDelay     uint16         `json:"-"`
 	Time              time.Time      `json:"time"`
 	Delay             uint16         `json:"delay"`

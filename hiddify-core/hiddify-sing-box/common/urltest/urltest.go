@@ -105,6 +105,7 @@ func cloneIPInfo(info *ipinfo.IpInfo) *ipinfo.IpInfo {
 
 func mergeURLTestHistory(old *adapter.URLTestHistory, history *adapter.URLTestHistory) {
 	old.Delay = history.Delay
+	old.InternetDelay = history.InternetDelay
 	old.Time = history.Time
 	old.IsFromCache = history.IsFromCache
 	old.Success = history.Success

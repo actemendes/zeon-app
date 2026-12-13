@@ -569,7 +569,7 @@ func smartActiveExcludeReason(tag string, history *adapter.URLTestHistory) strin
 	if history.RuntimePenalty > 0 || history.RealUserPenalty > 0 || history.DegradationPoints > 0 || history.UDPPenalty > 0 {
 		return "penalized"
 	}
-	if getHealthScore(tag, history) < 35 {
+	if baseHealthScore(tag, history) < 35 {
 		return "score_below_minimum"
 	}
 	return ""

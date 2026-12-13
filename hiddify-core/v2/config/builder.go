@@ -623,9 +623,8 @@ func contains(slice []string, item string) bool {
 }
 
 func ensureBackendHealthConnectionTest(hopt *HiddifyOptions) {
-	// The app routes its control-plane API through the selected VPN outbound.
-	// Probe that exact dependency first so automatic selection cannot treat an
-	// outbound that only reaches generic internet targets as healthy.
+	// The leading ZEON target enables the paired API and Cloudflare probe.
+	// The monitor ranks verified internet-only paths with a score penalty.
 	if len(hopt.ConnectionTestUrls) == 0 {
 		hopt.ConnectionTestUrls = []string{hopt.ConnectionTestUrl, "https://zeon-vps.link/generate_204", "http://captive.apple.com/generate_204", "https://cp.cloudflare.com", "https://google.com/generate_204"}
 		if isBlockedConnectionTestUrl(hopt.ConnectionTestUrl) {

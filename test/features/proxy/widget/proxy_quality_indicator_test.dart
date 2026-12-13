@@ -16,7 +16,7 @@ void main() {
     expect(formatOutboundPing(OutboundInfo(urlTestStatus: 'success', urlTestDelay: 65535)), '✕');
   });
 
-  test('internet-only delay stays visible without upgrading the Auto result', () {
+  test('internet-only warning stays visible for eligible and legacy results', () {
     final partial = OutboundInfo(
       urlTestStatus: 'internet_only',
       urlTestDelay: 180,
@@ -27,6 +27,12 @@ void main() {
     expect(formatOutboundPing(partial), '180 ms');
     expect(proxyPingFailed(partial), isFalse);
     expect(partial.success, isFalse);
+    partial
+      ..success = true
+      ..errorType = 'none';
+    expect(outboundPingStatus(partial), ProxyPingStatus.internetOnly);
+    expect(formatOutboundPing(partial), '180 ms');
+    expect(proxyPingFailed(partial), isFalse);
     for (final delay in [0, 65535]) {
       partial.urlTestDelay = delay;
       expect(formatOutboundPing(partial), '✕');

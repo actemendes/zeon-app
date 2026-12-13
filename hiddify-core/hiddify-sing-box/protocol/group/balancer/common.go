@@ -119,6 +119,12 @@ func hasFreshUsableHealth(history map[string]*adapter.URLTestHistory) bool {
 }
 
 func getHealthScore(tag string, his *adapter.URLTestHistory) int {
+	return monitoring.ApplyInternetOnlyPenalty(his, baseHealthScore(tag, his))
+}
+
+// An unreachable control plane affects ranking, not the health of the
+// traffic path. Keep the hard admission floor and failure states independent.
+func baseHealthScore(tag string, his *adapter.URLTestHistory) int {
 	if his == nil {
 		return 0
 	}

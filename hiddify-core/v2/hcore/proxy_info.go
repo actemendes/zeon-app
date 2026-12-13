@@ -77,12 +77,10 @@ func (h *HiddifyInstance) GetProxyInfo(url_test_history *adapter.URLTestHistory,
 		if !currentCombinedReady && out.UrlTestStatus != urltest.StatusChecking {
 			out.UrlTestStatus = urltest.StatusChecking
 		}
-		// Keep Success=false and the API error for diagnostics. Only the
-		// individual leaf's display delay comes from the internet probe.
-		if !out.IsGroup && currentCombinedReady && !url_test_history.IsFromCache && !out.Success &&
-			out.UrlTestStatus == urltest.StatusFailed && url_test_history.InternetDelay > 0 && url_test_history.InternetDelay < monitoring.TimeoutDelay {
+		// Success describes reachability through the outbound. The leaf's
+		// status distinguishes a Cloudflare-only response for the UI.
+		if !out.IsGroup && currentCombinedReady && monitoring.IsInternetOnly(url_test_history) {
 			out.UrlTestStatus = "internet_only"
-			out.UrlTestDelay = int32(url_test_history.InternetDelay)
 		}
 		if currentCombinedReady {
 			out.HealthScore = int32(url_test_history.HealthScore)
