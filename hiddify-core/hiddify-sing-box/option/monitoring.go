@@ -4,7 +4,8 @@ import "github.com/sagernet/sing/common/json/badoption"
 
 type MonitoringOptions struct {
 	Interval          badoption.Duration `json:"interval,omitempty"`
-	URLs              []string           `json:"urls,omitempty"` //H
+	URLs              []string           `json:"urls,omitempty"`
+	DelayURL          string             `json:"delay_url,omitempty"`
 	Workers           int                `json:"workers,omitempty"`
 	DebounceWindow    badoption.Duration `json:"debounce_window,omitempty"`
 	URLTestTimeout    badoption.Duration `json:"url_test_timeout,omitempty"`

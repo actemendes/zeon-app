@@ -79,6 +79,7 @@ type OutboundMonitoring struct {
 	pauseCallback     *list.Element[pause.Callback]
 	started           atomic.Bool
 	urls              []string
+	delayURL          string
 	currentLinkIndex  atomic.Uint32
 	access            sync.Mutex
 	idleTimeout       time.Duration
@@ -108,9 +109,6 @@ type OutboundMonitoring struct {
 	// successes are useful for display, but they must not cause the startup
 	// monitor to probe only the previously invalid subset.
 	fullCycleRequested atomic.Bool
-	// Coalesce interface changes without losing a handoff during an existing
-	// cycle. The new link checks the active route in the first batch.
-	networkRefresh atomic.Pointer[string]
 
 	runtimeAccess  sync.Mutex
 	runtimeStats   map[string]*adapter.RuntimePenaltyStats
@@ -138,33 +136,33 @@ type OutboundMonitoring struct {
 
 // InterfaceUpdated implements [adapter.InterfaceUpdateListener].
 func (m *OutboundMonitoring) InterfaceUpdated() {
-	m.RequestNetworkRefresh("")
-}
-
-// RequestNetworkRefresh returns the generation fence for the previous link.
-// Publish a request only; never block the platform callback on probe I/O.
-func (m *OutboundMonitoring) RequestNetworkRefresh(active string) uint64 {
-	if !m.started.Load() || m.ctx.Err() != nil {
-		return 0
-	}
-	through := atomic.AddUint64(&m.cycleSeq, 1)
-	m.networkRefresh.Store(&active)
+	m.invalidateIPv6Capabilities("network_changed")
 	m.startCycleOnce()
-	return through
 }
 
-// Reset link-specific evidence together with the ranking revision so observers
-// never see a previous link's ping with its penalties removed.
-func (m *OutboundMonitoring) beginNetworkGeneration(generation uint64, tags []string) {
-	m.runtimeAccess.Lock()
-	clear(m.runtimeStats)
-	clear(m.runtimeTraffic)
-	m.runtimeAccess.Unlock()
-	m.logger.Warn("[CheckGenerationStarted] generation=", generation, " trigger=network_changed servers=", len(tags))
-	for _, tag := range tags {
-		m.resetOutboundCheckState(tag, generation, true)
+func (m *OutboundMonitoring) invalidateIPv6Capabilities(reason string) {
+	for tag, state := range m.outbounds {
+		if _, isGroup := m.groups[tag]; isGroup {
+			continue
+		}
+		state.historyPublish.Lock()
+		state.mu.Lock()
+		state.history.IPv6Status = IPv6StatusNotTested
+		state.history.IPv6CheckedAt = time.Time{}
+		state.history.IPv6Generation = 0
+		state.history.IPv6TargetSuccess = 0
+		state.history.IPv6TargetCount = 0
+		state.history.IPv6ErrorType = ""
+		state.history.IPv6ErrorText = ""
+		history := state.history
+		groups := append([]string(nil), state.groupTags...)
+		state.mu.Unlock()
+		m.history.StoreURLTestHistory(tag, &history)
+		state.historyPublish.Unlock()
+		m.emitGroupEvent(groups)
 	}
 	m.cacheDirty.Store(true)
+	m.logger.Info("[IPv6CapabilityInvalidated] reason=", reason)
 }
 
 // Name implements [adapter.LifecycleService].
@@ -348,6 +346,7 @@ func NewOutboundMonitoring(ctx context.Context, logger log.ContextLogger, option
 		ctx:             ctx,
 		cancel:          cancel,
 		urls:            cloned,
+		delayURL:        options.DelayURL,
 		pause:           service.FromContext[pause.Manager](ctx),
 		logger:          logger,
 		outboundManager: service.FromContext[adapter.OutboundManager](ctx),
@@ -595,11 +594,11 @@ func (m *OutboundMonitoring) beginCheckGeneration(generation uint64, tags []stri
 	}
 	m.logger.Warn("[CheckGenerationStarted] generation=", generation, " trigger=", trigger, " servers=", len(tags))
 	for _, tag := range tags {
-		m.resetOutboundCheckState(tag, generation, false)
+		m.resetOutboundCheckState(tag, generation)
 	}
 }
 
-func (m *OutboundMonitoring) resetOutboundCheckState(tag string, generation uint64, networkChanged bool) {
+func (m *OutboundMonitoring) resetOutboundCheckState(tag string, generation uint64) {
 	state := m.getState(tag)
 	if state == nil {
 		return
@@ -609,32 +608,34 @@ func (m *OutboundMonitoring) resetOutboundCheckState(tag string, generation uint
 	state.mu.Lock()
 	previousGeneration := state.history.CheckGeneration
 	previousHistory := state.history
-	retained := previousHistory
-	if networkChanged {
-		// Keep server policy while discarding IP and traffic evidence from the previous path.
-		retained = adapter.URLTestHistory{PolicyPenalty: previousHistory.PolicyPenalty, IPv6Status: IPv6StatusNotTested}
-	}
+	ipInfo := state.history.IpInfo
+	runtimePenalty := state.history.RuntimePenalty
+	realUserPenalty := state.history.RealUserPenalty
+	degradation := state.history.DegradationPoints
+	stability := state.history.StabilityPoints
+	volatility := state.history.VolatilityPenalty
+	policyPenalty := state.history.PolicyPenalty
 	groupTags := append([]string(nil), state.groupTags...)
 	state.history = adapter.URLTestHistory{
 		Time:              now,
-		IpInfo:            retained.IpInfo,
+		IpInfo:            ipInfo,
 		URLTestStatus:     urltest.StatusChecking,
-		RuntimePenalty:    retained.RuntimePenalty,
-		RealUserPenalty:   retained.RealUserPenalty,
-		DegradationPoints: retained.DegradationPoints,
-		StabilityPoints:   retained.StabilityPoints,
-		VolatilityPenalty: retained.VolatilityPenalty,
-		PolicyPenalty:     retained.PolicyPenalty,
+		RuntimePenalty:    runtimePenalty,
+		RealUserPenalty:   realUserPenalty,
+		DegradationPoints: degradation,
+		StabilityPoints:   stability,
+		VolatilityPenalty: volatility,
+		PolicyPenalty:     policyPenalty,
 		CheckGeneration:   generation,
-		IPv6Status:        retained.IPv6Status,
-		IPv6CheckedAt:     retained.IPv6CheckedAt,
-		IPv6Generation:    retained.IPv6Generation,
-		IPv6TargetSuccess: retained.IPv6TargetSuccess,
-		IPv6TargetCount:   retained.IPv6TargetCount,
-		IPv6ErrorType:     retained.IPv6ErrorType,
-		IPv6ErrorText:     retained.IPv6ErrorText,
+		IPv6Status:        previousHistory.IPv6Status,
+		IPv6CheckedAt:     previousHistory.IPv6CheckedAt,
+		IPv6Generation:    previousHistory.IPv6Generation,
+		IPv6TargetSuccess: previousHistory.IPv6TargetSuccess,
+		IPv6TargetCount:   previousHistory.IPv6TargetCount,
+		IPv6ErrorType:     previousHistory.IPv6ErrorType,
+		IPv6ErrorText:     previousHistory.IPv6ErrorText,
 	}
-	if m.ipv6Mode != C.DomainStrategyIPv4Only && !IPv6CapabilityFresh(&retained, now, m.ipv6CapabilityTTL) {
+	if m.ipv6Mode != C.DomainStrategyIPv4Only && !IPv6CapabilityFresh(&previousHistory, now, m.ipv6CapabilityTTL) {
 		state.history.IPv6Status = IPv6StatusChecking
 	}
 	state.lastResultFromFullGeneration = false
@@ -1958,7 +1959,7 @@ func (m *OutboundMonitoring) startCycleOnce() bool {
 			// A full-cycle request may arrive while another cycle is finishing.
 			// Re-acquire ownership here so that request cannot be lost in the
 			// transition between runCycle and cycleRunning=false.
-			if (!m.fullCycleRequested.Load() && m.networkRefresh.Load() == nil) || !m.cycleRunning.CompareAndSwap(false, true) {
+			if !m.fullCycleRequested.Load() || !m.cycleRunning.CompareAndSwap(false, true) {
 				return
 			}
 		}
@@ -1974,19 +1975,14 @@ func (m *OutboundMonitoring) RequestFullCycle() {
 }
 
 func (m *OutboundMonitoring) runCycle() {
-	forceAll := m.fullCycleRequested.Swap(false)
-	active := m.networkRefresh.Swap(nil)
 	cycleID := atomic.AddUint64(&m.cycleSeq, 1)
-	tags := m.collectCycleTargets(forceAll || active != nil)
+	forceAll := m.fullCycleRequested.Swap(false)
+	tags := m.collectCycleTargets(forceAll)
+
 	if len(tags) == 0 {
 		return
 	}
-	if active != nil {
-		prioritizeActive(tags, *active)
-		m.beginNetworkGeneration(cycleID, tags)
-	} else {
-		m.beginCheckGeneration(cycleID, tags, "background_refresh")
-	}
+	m.beginCheckGeneration(cycleID, tags, "background_refresh")
 	defer func() {
 		if m.cacheDirty.Swap(false) {
 			m.saveHistory()
@@ -1996,9 +1992,6 @@ func (m *OutboundMonitoring) runCycle() {
 	targets := monitoringTargets(m.urls)
 	for idx := range targets {
 		outcomes := m.runStage(cycleID, tags)
-		if m.networkRefresh.Load() != nil {
-			return
-		}
 		success := 0
 		for _, result := range outcomes {
 			if result.err == nil {
@@ -2020,16 +2013,6 @@ func (m *OutboundMonitoring) runCycle() {
 		// last coherent Smart Active ranking.
 		cycleID = atomic.AddUint64(&m.cycleSeq, 1)
 		m.beginCheckGeneration(cycleID, tags, "background_retry")
-	}
-}
-
-func prioritizeActive(tags []string, active string) {
-	for i, tag := range tags {
-		if tag == active {
-			copy(tags[1:i+1], tags[:i])
-			tags[0] = active
-			return
-		}
 	}
 }
 
@@ -2070,11 +2053,6 @@ func (m *OutboundMonitoring) runStage(cycleID uint64, tags []string) []testOutco
 				batchResults = append(batchResults, result)
 				expected--
 			}
-		}
-		// Finish the in-flight workers, then yield to the latest link instead
-		// of testing the remaining batches against an obsolete network.
-		if m.networkRefresh.Load() != nil {
-			return results
 		}
 		results = append(results, batchResults...)
 		m.publishCompletedBatch(cycleID, batchNumber, batchTags)
@@ -2371,7 +2349,7 @@ func refreshHealthScore(tag string, history *adapter.URLTestHistory, isFromCache
 		history.UDPPenalty,
 		history.PolicyPenalty,
 	)
-	history.HealthScore = ApplyInternetOnlyPenalty(history, score)
+	history.HealthScore = score
 }
 
 func applyProbeEvidence(tag string, history *adapter.URLTestHistory, previous adapter.URLTestHistory) {
@@ -2684,9 +2662,7 @@ func (m *OutboundMonitoring) collectCycleTargets(forceAll bool) []string {
 			continue
 		}
 		state.mu.Lock()
-		// A forced cohort must include busy leaves too. Its new generation
-		// supersedes their pending work and ignores late results in applyResult.
-		if !forceAll && (state.testing || state.queued || state.priorityQueued) {
+		if state.testing || state.queued || state.priorityQueued {
 			state.mu.Unlock()
 			continue
 		}

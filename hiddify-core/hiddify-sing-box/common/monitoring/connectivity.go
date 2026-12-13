@@ -9,23 +9,11 @@ import (
 	"github.com/sagernet/sing-box/hiddify/ipinfo"
 )
 
-// InternetOnlyPenalty affects selection, not network policy or failure streaks.
-const InternetOnlyPenalty = 15
-
 func IsInternetOnly(h *adapter.URLTestHistory) bool {
 	return h != nil && h.Success && !h.IsFromCache &&
 		h.InternetDelay > 0 && h.InternetDelay < TimeoutDelay && h.InternetDelay == h.Delay &&
 		(h.URLTestStatus == "" || h.URLTestStatus == urltest.StatusSuccess) &&
 		(h.ErrorType == "" || h.ErrorType == urltest.ErrorTypeNone)
-}
-
-// ApplyInternetOnlyPenalty takes a freshly calculated score, not a stored
-// HealthScore. Monitoring and the balancer independently rescore live probes.
-func ApplyInternetOnlyPenalty(h *adapter.URLTestHistory, score int) int {
-	if IsInternetOnly(h) {
-		return max(0, score-InternetOnlyPenalty)
-	}
-	return score
 }
 
 // The worker has its own hard stop for uncooperative dialers. Give the
@@ -40,8 +28,8 @@ func probeBudget(parent context.Context, timeout time.Duration) (context.Context
 	return context.WithTimeout(parent, timeout-min(timeout/5, 150*time.Millisecond))
 }
 
-// ZEON checks both targets per outbound. A whole-catalog outage must not
-// rotate the next probe to a generic URL and bypass that check.
+// The per-outbound check handles fallback. Never rotate the entire
+// catalog to a timing-only URL after an outage.
 func monitoringTargets(urls []string) []string {
 	if len(urls) > 1 && urls[0] == urltest.ZeonHealthURL {
 		return urls[:1]
@@ -62,13 +50,15 @@ func (m *OutboundMonitoring) checkConnectivity(ctx context.Context, outbound ada
 		delay, err := urltest.URLTest(ctx, target, outbound)
 		return adapter.URLTestHistory{Delay: delay}, err
 	}
-	api, internet, err, internetErr := urltest.CheckZeonTargets(ctx, outbound)
-	if err != nil && internetErr == nil && internet > 0 && internet < TimeoutDelay {
-		// Verified access through this outbound is valid transport evidence.
-		// Feeding the API error into the failure path would trigger failover.
-		return adapter.URLTestHistory{Delay: internet, InternetDelay: internet}, nil
+	delay, internetOnly, err := urltest.MeasureZeon(ctx, outbound, m.delayURL)
+	if err != nil {
+		return adapter.URLTestHistory{}, err
 	}
-	return adapter.URLTestHistory{Delay: api}, err
+	sample := adapter.URLTestHistory{Delay: delay}
+	if internetOnly {
+		sample.InternetDelay = delay
+	}
+	return sample, nil
 }
 
 // A metadata provider may ignore cancellation. Bound the wait separately

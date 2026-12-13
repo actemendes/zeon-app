@@ -24,8 +24,6 @@ type SmartActive struct {
 	// selectionGeneration is the full cohort currently being ranked. A newer
 	// one-server ping must not replace this with a partial generation.
 	selectionGeneration uint64
-	// Generations allocated before a network handoff cannot rank the new link.
-	previousNetworkThrough uint64
 	// lastFullHistory is the last coherently completed full generation. The
 	// monitoring state is reset in-place when a new cycle starts, so keeping the
 	// snapshot here lets an active-only probe compare its live result with the
@@ -36,7 +34,6 @@ type SmartActive struct {
 	startedAt            time.Time
 	evidence             map[string]*smartEvidence
 	avoidUntil           map[string]time.Time
-	lastSwitchAt         time.Time
 	decision             smartDecision
 	recovered            []string
 	activeProbe          smartActiveProbeEvidence
@@ -69,10 +66,8 @@ type smartDecision struct {
 
 const (
 	smartActiveMinimalDelayDelta     = 10
-	smartActiveScoreDelayDelta       = 30
-	smartActiveSignificantDelayDelta = 80
-	smartActiveScoreSwitchMargin     = 12
-	smartActiveUpgradeInterval       = 2 * time.Minute
+	smartActiveSignificantDelayDelta = 50
+	smartActiveScoreSwitchMargin     = 8
 	smartActiveComparableScoreDelta  = 5
 	smartActiveCleanEvidenceRequired = 2
 	smartActiveAvoidAfterSwitch      = 2 * time.Minute
@@ -139,9 +134,6 @@ func (s *SmartActive) updateOutboundsInfo(history map[string]*adapter.URLTestHis
 	defer s.mu.Unlock()
 
 	observedGeneration := s.currentGeneration(history)
-	if s.previousNetworkThrough != 0 && observedGeneration <= s.previousNetworkThrough {
-		return false
-	}
 	if observedGeneration > s.selectionGeneration && s.generationCoversAll(history, observedGeneration) {
 		s.selectionGeneration = observedGeneration
 	}
@@ -188,38 +180,23 @@ func (s *SmartActive) updateOutboundsInfo(history map[string]*adapter.URLTestHis
 
 		candidate := s.bestBootstrapCandidate(history, generation)
 		if candidate != nil {
-			// Compare every completed batch, including the last, under startup
-			// rules. The hold for scheduled upgrades starts after this cohort.
-			startMode := decisionMode(mode, true)
+			reason := "first_confirmed_current_generation_candidate"
+			if s.confirmed {
+				reason = "startup_progressively_better_candidate"
+			}
+			changed := false
+			if !s.confirmed || current == nil || candidate.Tag() != current.Tag() {
+				// Startup switches intentionally do not populate avoidUntil. Every new
+				// result belongs to the same fresh cohort, so the best-so-far route is
+				// allowed to improve more than once before the cycle settles.
+				changed = s.confirmActive(current, candidate, reason, decisionMode(mode, s.bootstrap))
+			} else {
+				s.decision = smartDecision{action: "keep", reason: "startup_current_is_best_so_far", from: current.Tag(), to: candidate.Tag(), state: smartActiveState(history[current.Tag()]), mode: decisionMode(mode, s.bootstrap)}
+			}
 			if s.bootstrapGenerationSettled(history, generation) {
-				defer func() { s.bootstrap = false }()
+				s.bootstrap = false
 			}
-			if !s.confirmed || current == nil {
-				return s.confirmActive(current, candidate, "first_confirmed_current_generation_candidate", startMode)
-			}
-			from, to := current.Tag(), candidate.Tag()
-			h := history[from]
-			state := smartActiveState(h)
-			reason := "startup_current_is_best_so_far"
-			if from != to {
-				ready := s.candidateStatus(from, h, generation).ok
-				switch {
-				case currentCheckInProgress(h) && !runtimeCriticalActiveIssue(h):
-					reason = "current_temporarily_kept_during_refresh"
-				case !ready:
-					return s.confirmActive(current, candidate, "startup_current_ineligible", startMode)
-				default:
-					var better bool
-					better, reason = s.significantSmartActiveAdvantage(from, to, history, state, generation)
-					if better {
-						changed := s.switchTo(current, candidate, "startup_progressively_better_candidate", state, history, generation)
-						s.decision.mode = startMode
-						return changed
-					}
-				}
-			}
-			s.decision = smartDecision{action: "keep", reason: reason, from: from, to: to, state: state, mode: startMode}
-			return false
+			return changed
 		}
 		tag, reason := s.bestRejectedCandidate(history, generation)
 		if reason == "" {
@@ -265,12 +242,6 @@ func (s *SmartActive) updateOutboundsInfo(history map[string]*adapter.URLTestHis
 	state = smartActiveState(currentHistory)
 	if changed, handled := s.handleConfirmedActiveProbe(current, history, generation); handled {
 		return changed
-	}
-	// The group resets Success before testing each batch. Pending is not a
-	// failure, including when the user initiated the refresh.
-	if currentCheckInProgress(currentHistory) && !runtimeCriticalActiveIssue(currentHistory) {
-		s.decision = smartDecision{action: "keep", reason: "current_temporarily_kept_during_refresh", from: current.Tag(), state: state, mode: decisionMode(mode, s.bootstrap)}
-		return false
 	}
 	currentStatus := s.candidateStatus(current.Tag(), currentHistory, generation)
 	if !currentStatus.ok && !currentCheckInProgress(currentHistory) && state != "BAD" && state != "CRITICAL" {
@@ -325,6 +296,10 @@ func (s *SmartActive) updateOutboundsInfo(history map[string]*adapter.URLTestHis
 	}
 
 	emergencyCandidate := s.bestCandidate(history, state == "BAD" || state == "CRITICAL", true, generation)
+	if currentCheckInProgress(currentHistory) && !runtimeCriticalActiveIssue(currentHistory) {
+		s.decision = smartDecision{action: "keep", reason: "current_temporarily_kept_during_refresh", from: current.Tag(), to: candidateTag(emergencyCandidate), state: state, mode: decisionMode(mode, s.bootstrap)}
+		return false
+	}
 
 	if state == "CRITICAL" {
 		if emergencyCandidate != nil && emergencyCandidate.Tag() != current.Tag() {
@@ -462,8 +437,7 @@ func (s *SmartActive) switchTo(from, to adapter.Outbound, reason, state string, 
 		return false
 	}
 	if fromTag != "" && toTag != "" && fromTag != toTag {
-		s.lastSwitchAt = time.Now()
-		s.avoidUntil[fromTag] = s.lastSwitchAt.Add(smartActiveAvoidAfterSwitch)
+		s.avoidUntil[fromTag] = time.Now().Add(smartActiveAvoidAfterSwitch)
 		if evidence := s.evidence[fromTag]; evidence != nil {
 			// Pre-switch successes must not count as recovery evidence. Once the
 			// cooldown expires, the old route needs a genuinely newer clean probe
@@ -572,7 +546,7 @@ func (s *SmartActive) cleanCompletedProbe(tag string, h *adapter.URLTestHistory)
 	if h.URLTestStatus != "" && h.URLTestStatus != urltest.StatusSuccess {
 		return false
 	}
-	if getPolicyPenalty(tag, h) >= 50 || baseHealthScore(tag, h) < 35 {
+	if getPolicyPenalty(tag, h) >= 50 || getHealthScore(tag, h) < 35 {
 		return false
 	}
 	state := smartActiveState(h)
@@ -707,11 +681,6 @@ func (s *SmartActive) bestSignificantCandidate(
 		better, reason := s.significantSmartActiveAdvantage(currentTag, candidateTag, history, currentState, generation)
 		if better {
 			return candidate, comparisonTag, reason, false
-		}
-		// The hold covers every routine upgrade. Lower-ranked rejections
-		// must not mask the reason the best verified challenger was held.
-		if reason == "active_upgrade_hold" {
-			return nil, candidateTag, reason, false
 		}
 		rejectionReason = reason
 	}
@@ -861,10 +830,6 @@ func (s *SmartActive) applyUserRefreshDecision(current, candidate adapter.Outbou
 		s.decision = smartDecision{action: "keep", reason: "user_refresh_candidate_tie_minimal_delta", from: currentTag, to: candidateTag, state: currentState, mode: "user_refresh"}
 		return false
 	}
-	if better, reason := s.significantSmartActiveAdvantage(currentTag, candidateTag, history, currentState, generation); !better {
-		s.decision = smartDecision{action: "keep", reason: reason, from: currentTag, to: candidateTag, state: currentState, mode: "user_refresh"}
-		return false
-	}
 
 	if s.switchTo(current, candidate, "user_refresh_best_fresh_candidate", currentState, history, generation) {
 		s.decision.mode = "user_refresh"
@@ -916,9 +881,6 @@ func preferFallbackOutbound(candidate, current adapter.Outbound, history map[str
 
 func (s *SmartActive) significantSmartActiveAdvantage(currentTag, candidateTag string, history map[string]*adapter.URLTestHistory, currentState string, generation uint64) (bool, string) {
 	current, candidate := history[currentTag], history[candidateTag]
-	if currentCheckInProgress(current) && !runtimeCriticalActiveIssue(current) {
-		return false, "current_temporarily_kept_during_refresh"
-	}
 	if s.ipv6Mode == C.DomainStrategyPreferIPv6 && s.ipv6Preferred(candidate, generation) && !s.ipv6Preferred(current, generation) {
 		return true, "ipv6_capable_candidate_preferred"
 	}
@@ -927,13 +889,6 @@ func (s *SmartActive) significantSmartActiveAdvantage(currentTag, candidateTag s
 	}
 	if candidate == nil {
 		return false, "candidate_missing"
-	}
-	// avoidUntil prevents A -> B -> A. Also prevent A -> B -> C when
-	// successive probes find marginally different winners. Confirmed
-	// failures and actual degradation use the recovery paths below.
-	if !s.bootstrap && (currentState == "GOOD" || currentState == "SUSPECT") && !s.lastSwitchAt.IsZero() &&
-		time.Since(s.lastSwitchAt) < smartActiveUpgradeInterval && !runtimeCriticalActiveIssue(current) {
-		return false, "active_upgrade_hold"
 	}
 	currentScore := getHealthScore(currentTag, current)
 	candidateScore := getHealthScore(candidateTag, candidate)
@@ -947,7 +902,7 @@ func (s *SmartActive) significantSmartActiveAdvantage(currentTag, candidateTag s
 	if candidatePolicyPenalty > currentPolicyPenalty {
 		return false, "candidate_policy_worse_than_current"
 	}
-	if currentPolicyPenalty-candidatePolicyPenalty >= urltest.RussianServerPolicyPenalty && scoreDelta >= smartActiveScoreSwitchMargin {
+	if currentPolicyPenalty-candidatePolicyPenalty >= urltest.RussianServerPolicyPenalty && scoreDelta >= 4 {
 		return true, "policy_preferred_foreign_candidate"
 	}
 	if currentRealUserAdvantage(current, candidate, scoreDelta, delayDelta) {
@@ -955,21 +910,25 @@ func (s *SmartActive) significantSmartActiveAdvantage(currentTag, candidateTag s
 	}
 
 	if currentState == "DEGRADED" {
-		// Real degradation justifies leaving without waiting through a hold.
-		// A nearly equal route alone is not evidence of recovery.
-		if scoreDelta >= smartActiveScoreSwitchMargin ||
-			(scoreDelta >= -smartActiveComparableScoreDelta && (delayDelta >= smartActiveSignificantDelayDelta ||
-				penaltyAdvantage >= smartActiveScoreSwitchMargin && delayDelta >= -smartActiveMinimalDelayDelta)) {
+		if scoreDelta >= 4 || candidateScore >= currentScore-smartActiveComparableScoreDelta && delayDelta >= smartActiveSignificantDelayDelta ||
+			candidateScore >= currentScore-smartActiveComparableScoreDelta && int(candidateDelay) <= int(currentDelay)+smartActiveMinimalDelayDelta {
 			return true, "degraded_active_stable_good_candidate"
 		}
 		return false, "degraded_candidate_advantage_insufficient"
+	}
+	if currentState == "SUSPECT" {
+		if scoreDelta >= smartActiveScoreSwitchMargin || candidateScore >= currentScore-smartActiveComparableScoreDelta && delayDelta >= smartActiveSignificantDelayDelta ||
+			candidateScore >= currentScore && int(candidateDelay) <= int(currentDelay)+smartActiveMinimalDelayDelta {
+			return true, "suspect_active_stable_good_candidate"
+		}
+		return false, "suspect_candidate_advantage_insufficient"
 	}
 	if candidateScore >= currentScore-smartActiveComparableScoreDelta && delayDelta >= smartActiveSignificantDelayDelta {
 		return true, "same_quality_significantly_lower_delay"
 	}
 	if scoreDelta >= smartActiveScoreSwitchMargin &&
-		(delayDelta >= smartActiveScoreDelayDelta ||
-			penaltyAdvantage >= smartActiveScoreSwitchMargin && delayDelta >= -smartActiveScoreDelayDelta) {
+		(delayDelta > smartActiveMinimalDelayDelta || penaltyAdvantage >= smartActiveScoreSwitchMargin) &&
+		int(candidateDelay) <= int(currentDelay)+smartActiveSignificantDelayDelta {
 		return true, "candidate_score_better_with_clean_evidence"
 	}
 	if delayDelta <= smartActiveMinimalDelayDelta {
@@ -982,11 +941,7 @@ func smartActiveEvidencePenalty(history *adapter.URLTestHistory) int {
 	if history == nil {
 		return 0
 	}
-	controlPlane := 0
-	if monitoring.IsInternetOnly(history) {
-		controlPlane = monitoring.InternetOnlyPenalty
-	}
-	return controlPlane + history.RuntimePenalty + history.RealUserPenalty + history.VolatilityPenalty +
+	return history.RuntimePenalty + history.RealUserPenalty + history.VolatilityPenalty +
 		history.UDPPenalty + history.PolicyPenalty + history.DegradationPoints/2
 }
 
@@ -1065,7 +1020,7 @@ func smartActiveState(h *adapter.URLTestHistory) string {
 	if !h.Success && isTransientSmartActiveError(h.ErrorType) && h.DegradationPoints < 30 && h.RealUserPenalty < 12 {
 		return "SUSPECT"
 	}
-	score := baseHealthScore("", h)
+	score := getHealthScore("", h)
 	if !h.Success || h.DegradationPoints >= 55 || score < 25 {
 		return "BAD"
 	}
@@ -1252,7 +1207,7 @@ func (s *SmartActive) activeProbeDecisionHistory(tag string, probe *adapter.URLT
 	// still queued, recover the newest coherent generation directly from the
 	// ranking snapshot supplied by monitoring.
 	observedGeneration := s.currentGeneration(current)
-	if observedGeneration >= s.lastFullGeneration && observedGeneration > s.previousNetworkThrough && s.generationSettled(current, observedGeneration) {
+	if observedGeneration >= s.lastFullGeneration && observedGeneration != 0 && s.generationSettled(current, observedGeneration) {
 		s.selectionGeneration = max(s.selectionGeneration, observedGeneration)
 		if s.rememberFullGeneration(current, observedGeneration) {
 			s.updateEvidence(current)
@@ -1284,14 +1239,6 @@ func (s *SmartActive) activeProbeDecisionHistory(tag string, probe *adapter.URLT
 		return nil, 0
 	}
 	mergeSmartActiveDynamicEvidence(active, current[tag])
-	// Active-only probes do not retest IPv6. Preserve fresh evidence for
-	// this exact generation so a capable route is not falsely demoted.
-	if live := current[tag]; s.ipv6Preferred(live, s.lastFullGeneration) && live.CheckGeneration == s.lastFullGeneration {
-		active.IPv6Status, active.IPv6CheckedAt = live.IPv6Status, live.IPv6CheckedAt
-		active.IPv6Generation = live.IPv6Generation
-		active.IPv6TargetSuccess, active.IPv6TargetCount = live.IPv6TargetSuccess, live.IPv6TargetCount
-		active.IPv6ErrorType, active.IPv6ErrorText = live.IPv6ErrorType, live.IPv6ErrorText
-	}
 	active.CheckGeneration = s.lastFullGeneration
 	active.IsFromCache = false
 	decisionHistory[tag] = active
@@ -1354,7 +1301,6 @@ func applySmartActiveFailure(target, latest *adapter.URLTestHistory) {
 	dynamic := *target
 	*target = *cloneSmartActiveHistory(latest)
 	target.Success = false
-	target.InternetDelay = 0
 	target.URLTestStatus = urltest.StatusFailed
 	target.RuntimePenalty = max(target.RuntimePenalty, dynamic.RuntimePenalty)
 	target.RealUserPenalty = max(target.RealUserPenalty, dynamic.RealUserPenalty)
@@ -1374,7 +1320,6 @@ func applySmartActivePending(target, latest *adapter.URLTestHistory) {
 	target.Success = false
 	target.Delay = 0
 	target.HealthScore = 0
-	target.InternetDelay = 0
 	target.RuntimePenalty = max(target.RuntimePenalty, dynamic.RuntimePenalty)
 	target.RealUserPenalty = max(target.RealUserPenalty, dynamic.RealUserPenalty)
 	target.VolatilityPenalty = max(target.VolatilityPenalty, dynamic.VolatilityPenalty)
@@ -1547,7 +1492,7 @@ func (s *SmartActive) candidateStatus(tag string, h *adapter.URLTestHistory, gen
 	if getPolicyPenalty(tag, h) >= 50 {
 		return smartCandidateStatus{reason: "policy_blocked"}
 	}
-	if baseHealthScore(tag, h) < 35 {
+	if getHealthScore(tag, h) < 35 {
 		return smartCandidateStatus{reason: "score_below_minimum"}
 	}
 	state := smartActiveState(h)

@@ -11,6 +11,7 @@ import (
 	"os"
 	"slices"
 	"sort"
+	"strconv"
 	"strings"
 	sync "sync"
 	"time"
@@ -266,8 +267,8 @@ func getHostnameIfNotIP(inp string) (string, error) {
 		if err != nil {
 			return inp, nil
 		}
-		if net.ParseIP(strings.Trim(u.Host, "[]")) == nil {
-			return u.Host, nil
+		if host := u.Hostname(); host != "" && net.ParseIP(host) == nil {
+			return host, nil
 		}
 	}
 	return "", fmt.Errorf("not a hostname: %s", inp)
@@ -622,13 +623,28 @@ func contains(slice []string, item string) bool {
 	return false
 }
 
+func connectionDelayURL(raw string) string {
+	raw = strings.TrimSpace(raw)
+	u, err := url.Parse(raw)
+	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Hostname() == "" || u.User != nil || strings.HasSuffix(u.Host, ":") {
+		return ""
+	}
+	if port := u.Port(); port != "" {
+		if n, err := strconv.ParseUint(port, 10, 16); err != nil || n == 0 {
+			return ""
+		}
+	}
+	return raw
+}
+
 func ensureBackendHealthConnectionTest(hopt *HiddifyOptions) {
-	// The leading ZEON target enables the paired API and Cloudflare probe.
-	// The monitor ranks verified internet-only paths with a score penalty.
+	// Keep the ZEON health check first. The latency endpoint is passed
+	// separately and must not be inferred from the fallback order.
 	if len(hopt.ConnectionTestUrls) == 0 {
-		hopt.ConnectionTestUrls = []string{hopt.ConnectionTestUrl, "https://zeon-vps.link/generate_204", "http://captive.apple.com/generate_204", "https://cp.cloudflare.com", "https://google.com/generate_204"}
-		if isBlockedConnectionTestUrl(hopt.ConnectionTestUrl) {
-			hopt.ConnectionTestUrls = []string{hopt.ConnectionTestUrl}
+		testURL := connectionDelayURL(hopt.ConnectionTestUrl)
+		hopt.ConnectionTestUrls = []string{testURL, "https://zeon-vps.link/generate_204", "http://captive.apple.com/generate_204", "https://cp.cloudflare.com", "https://google.com/generate_204"}
+		if testURL != "" && isBlockedConnectionTestUrl(testURL) {
+			hopt.ConnectionTestUrls = []string{testURL}
 		}
 	}
 
@@ -644,46 +660,47 @@ func ensureBackendHealthConnectionTest(hopt *HiddifyOptions) {
 }
 
 func setExperimental(options *option.Options, hopt *HiddifyOptions) {
+	// ZEON measures latency even when the local Clash controller is disabled.
+	options.Experimental = &option.ExperimentalOptions{
+		UnifiedDelay: &option.UnifiedDelayOptions{
+			Enabled: true,
+		},
+		Monitoring: &option.MonitoringOptions{
+			URLs:              hopt.ConnectionTestUrls,
+			DelayURL:          connectionDelayURL(hopt.ConnectionTestUrl),
+			Interval:          badoption.Duration(hopt.URLTestInterval.Duration()),
+			DebounceWindow:    badoption.Duration(time.Millisecond * 500),
+			IdleTimeout:       badoption.Duration(hopt.URLTestInterval.Duration().Nanoseconds() * 3),
+			UDPProbeEnabled:   hopt.UDPProbeEnabled || parseEnvBool("ZEON_UDP_PROBE_ENABLED"),
+			UDPProbeEndpoint:  envOrDefault("ZEON_UDP_PROBE_ENDPOINT", hopt.UDPProbeEndpoint),
+			UDPProbeSecret:    envOrDefault("ZEON_UDP_PROBE_SECRET", hopt.UDPProbeSecret),
+			UDPProbeCount:     hopt.UDPProbeCount,
+			UDPProbeSize:      hopt.UDPProbeSize,
+			UDPProbeInterval:  badoption.Duration(time.Duration(hopt.UDPProbeIntervalMs) * time.Millisecond),
+			UDPProbeTimeout:   badoption.Duration(time.Duration(hopt.UDPProbeTimeoutMs) * time.Millisecond),
+			UDPProbeCooldown:  badoption.Duration(time.Duration(hopt.UDPProbeCooldownSec) * time.Second),
+			UDPProbeTopN:      hopt.UDPProbeTopN,
+			IPv6Mode:          hopt.IPv6Mode,
+			IPv6CapabilityTTL: badoption.Duration(10 * time.Minute),
+		},
+	}
 	capabilityMonitoringRequired := hopt.IPv6Mode == option.DomainStrategy(C.DomainStrategyPreferIPv4) ||
 		hopt.IPv6Mode == option.DomainStrategy(C.DomainStrategyPreferIPv6) ||
 		hopt.IPv6Mode == option.DomainStrategy(C.DomainStrategyIPv6Only)
 	if hopt.EnableClashApi || capabilityMonitoringRequired {
-		if hopt.EnableClashApi && hopt.ClashApiSecret == "" {
+		options.Experimental.CacheFile = &option.CacheFileOptions{
+			Enabled:         true,
+			StoreWARPConfig: true,
+			Path:            "data/clash.db",
+		}
+	}
+	if hopt.EnableClashApi {
+		if hopt.ClashApiSecret == "" {
 			hopt.ClashApiSecret = generateRandomString(16)
 		}
-		options.Experimental = &option.ExperimentalOptions{
-			UnifiedDelay: &option.UnifiedDelayOptions{
-				Enabled: true,
-			},
-			CacheFile: &option.CacheFileOptions{
-				Enabled:         true,
-				StoreWARPConfig: true,
-				Path:            "data/clash.db",
-			},
-
-			Monitoring: &option.MonitoringOptions{
-				URLs:              hopt.ConnectionTestUrls,
-				Interval:          badoption.Duration(hopt.URLTestInterval.Duration()),
-				DebounceWindow:    badoption.Duration(time.Millisecond * 500),
-				IdleTimeout:       badoption.Duration(hopt.URLTestInterval.Duration().Nanoseconds() * 3),
-				UDPProbeEnabled:   hopt.UDPProbeEnabled || parseEnvBool("ZEON_UDP_PROBE_ENABLED"),
-				UDPProbeEndpoint:  envOrDefault("ZEON_UDP_PROBE_ENDPOINT", hopt.UDPProbeEndpoint),
-				UDPProbeSecret:    envOrDefault("ZEON_UDP_PROBE_SECRET", hopt.UDPProbeSecret),
-				UDPProbeCount:     hopt.UDPProbeCount,
-				UDPProbeSize:      hopt.UDPProbeSize,
-				UDPProbeInterval:  badoption.Duration(time.Duration(hopt.UDPProbeIntervalMs) * time.Millisecond),
-				UDPProbeTimeout:   badoption.Duration(time.Duration(hopt.UDPProbeTimeoutMs) * time.Millisecond),
-				UDPProbeCooldown:  badoption.Duration(time.Duration(hopt.UDPProbeCooldownSec) * time.Second),
-				UDPProbeTopN:      hopt.UDPProbeTopN,
-				IPv6Mode:          hopt.IPv6Mode,
-				IPv6CapabilityTTL: badoption.Duration(10 * time.Minute),
-			},
-		}
-		if hopt.EnableClashApi {
-			options.Experimental.ClashAPI = &option.ClashAPIOptions{
-				ExternalController: fmt.Sprintf("%s:%d", "127.0.0.1", hopt.ClashApiPort),
-				Secret:             hopt.ClashApiSecret,
-			}
+		options.Experimental.ClashAPI = &option.ClashAPIOptions{
+			ExternalController: fmt.Sprintf("%s:%d", "127.0.0.1", hopt.ClashApiPort),
+			Secret:             hopt.ClashApiSecret,
 		}
 	}
 }
@@ -1147,7 +1164,16 @@ func setRoutingOptions(options *option.Options, hopt *HiddifyOptions) error {
 	// 	},
 	// },
 	// )
-	forceDirectRules, err := addForceDirect(options, hopt)
+	// A preset list of health targets can omit the user's latency endpoint.
+	// Apply the same DNS rule without changing health targets or their order.
+	dnsOpts := *hopt
+	if options.Experimental != nil && options.Experimental.Monitoring != nil {
+		delayURL := options.Experimental.Monitoring.DelayURL
+		if delayURL != "" && !contains(hopt.ConnectionTestUrls, delayURL) {
+			dnsOpts.ConnectionTestUrls = append(slices.Clone(hopt.ConnectionTestUrls), delayURL)
+		}
+	}
+	forceDirectRules, err := addForceDirect(options, &dnsOpts)
 	if err != nil {
 		return err
 	}

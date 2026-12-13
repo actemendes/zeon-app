@@ -44,7 +44,6 @@ type Balancer struct {
 	router                       adapter.Router
 	outbound                     adapter.OutboundManager
 	connection                   adapter.ConnectionManager
-	network                      adapter.NetworkManager
 	logger                       log.ContextLogger
 	tags                         []string
 	link                         string
@@ -82,7 +81,6 @@ func NewLoadBalance(ctx context.Context, router adapter.Router, logger log.Conte
 		router:                       router,
 		outbound:                     service.FromContext[adapter.OutboundManager](ctx),
 		connection:                   service.FromContext[adapter.ConnectionManager](ctx),
-		network:                      service.FromContext[adapter.NetworkManager](ctx),
 		logger:                       logger,
 		tags:                         options.Outbounds,
 		tolerance:                    options.Tolerance,
@@ -261,7 +259,7 @@ func (s *Balancer) requestFailedActiveRefresh() {
 		s.failedActiveRefreshPending = false
 		return
 	}
-	if currentCheckInProgress(currentHistory) || source == "cache" || source == "network_change" || s.failedActiveRefreshPending {
+	if currentCheckInProgress(currentHistory) || source == "cache" || s.failedActiveRefreshPending {
 		return
 	}
 	s.failedActiveRefreshPending = true
@@ -571,7 +569,7 @@ func smartActiveExcludeReason(tag string, history *adapter.URLTestHistory) strin
 	if history.RuntimePenalty > 0 || history.RealUserPenalty > 0 || history.DegradationPoints > 0 || history.UDPPenalty > 0 {
 		return "penalized"
 	}
-	if baseHealthScore(tag, history) < 35 {
+	if getHealthScore(tag, history) < 35 {
 		return "score_below_minimum"
 	}
 	return ""

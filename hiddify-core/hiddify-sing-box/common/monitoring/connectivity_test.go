@@ -124,11 +124,16 @@ func TestInternetOnlyFullAndActiveChecks(t *testing.T) {
 	}
 	pool := x509.NewCertPool()
 	pool.AddCert(leaf)
-	var apiStatus, internetStatus atomic.Int32
+	var apiStatus, internetStatus, heads atomic.Int32
 	apiStatus.Store(http.StatusServiceUnavailable)
 	internetStatus.Store(http.StatusNoContent)
 	server := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
 		switch req.Host + req.URL.Path {
+		case "api.zeon-vps.online/latency":
+			if req.Method == http.MethodHead {
+				heads.Add(1)
+			}
+			w.WriteHeader(http.StatusNoContent)
 		case "api.zeon-vps.online/health":
 			w.WriteHeader(int(apiStatus.Load()))
 		case "cp.cloudflare.com/generate_204":
@@ -143,6 +148,8 @@ func TestInternetOnlyFullAndActiveChecks(t *testing.T) {
 
 	m := newActiveProbePresentationTestMonitor(t, adapter.URLTestHistory{})
 	m.ctx = service.ContextWith[adapter.CertificateStore](m.ctx, localInternetRoots{roots: pool})
+	m.ctx = urltest.ContextWithIsUnifiedDelay(m.ctx)
+	m.delayURL = "https://api.zeon-vps.online/latency"
 	m.urls = []string{urltest.ZeonHealthURL}
 	m.outbounds["active"].outbound = &localInternetOutbound{newActiveProbeTestOutbound("active"), server.Listener.Addr().String()}
 	assertYellow := func(h *adapter.URLTestHistory) {
@@ -154,7 +161,7 @@ func TestInternetOnlyFullAndActiveChecks(t *testing.T) {
 		green := *h
 		green.InternetDelay = 0
 		refreshHealthScore("active", &green, false)
-		if h.HealthScore != max(0, green.HealthScore-15) || h.PolicyPenalty != 0 {
+		if h.HealthScore != green.HealthScore || h.PolicyPenalty != 0 {
 			t.Fatalf("unexpected penalty: partial=%+v regular=%+v", h, green)
 		}
 	}
@@ -168,6 +175,9 @@ func TestInternetOnlyFullAndActiveChecks(t *testing.T) {
 		t.Fatalf("active probe failed: %v", err)
 	}
 	assertYellow(&probe.History)
+	if heads.Load() != 4 {
+		t.Fatalf("manual and active probes must both repeat the configured HEAD, got %d", heads.Load())
+	}
 	assertYellow(m.OutboundsHistory("")["active"])
 	assertYellow(m.OutboundsRankingHistory("")["active"])
 
@@ -188,7 +198,7 @@ func TestInternetOnlyFullAndActiveChecks(t *testing.T) {
 	apiStatus.Store(http.StatusOK)
 	m.executeManualRefreshTarget(m.ctx, 2, "active")
 	if h := m.OutboundsRankingHistory("")["active"]; !h.Success || h.InternetDelay != 0 {
-		t.Fatalf("API recovery did not clear the penalty: %+v", h)
+		t.Fatalf("API recovery did not clear the warning: %+v", h)
 	}
 }
 
@@ -213,7 +223,7 @@ func TestInternetOnlyChangingTargetDoesNotAddVolatility(t *testing.T) {
 	green := adapter.URLTestHistory{Time: time.Now(), Delay: 80, Success: true}
 	yellow := adapter.URLTestHistory{Time: time.Now(), Delay: 370, InternetDelay: 370, Success: true}
 	applyProbeEvidence("active", &yellow, green)
-	if yellow.VolatilityPenalty != 0 || yellow.HealthScore != 45 {
+	if yellow.VolatilityPenalty != 0 || yellow.HealthScore != 60 {
 		t.Fatalf("different destinations counted as jitter: %+v", yellow)
 	}
 	applyProbeEvidence("active", &green, yellow)

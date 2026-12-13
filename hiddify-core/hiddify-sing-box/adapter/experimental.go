@@ -23,8 +23,8 @@ type ClashServer interface {
 }
 
 type URLTestHistory struct {
-	// Non-zero only when the verified Cloudflare response supplied Delay in
-	// place of an unavailable ZEON API. Never reuse this proof after restart.
+	// Copy of Delay when Cloudflare verified internet access without the ZEON
+	// API. The timing URL may differ. Never reuse this proof after restart.
 	InternetDelay     uint16         `json:"-"`
 	Time              time.Time      `json:"time"`
 	Delay             uint16         `json:"delay"`

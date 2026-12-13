@@ -2,6 +2,8 @@ package config
 
 import (
 	"context"
+	"encoding/json"
+	"slices"
 	"testing"
 
 	"github.com/sagernet/sing-box/constant"
@@ -81,6 +83,112 @@ func TestBuildConfigPublishesBackendHealthAsFirstMonitoringURL(t *testing.T) {
 	urls := built.Experimental.Monitoring.URLs
 	if len(urls) < 2 || urls[0] != zeonBackendHealthURL || urls[1] != "https://example.com/custom-check" {
 		t.Fatalf("generated monitoring URLs = %v", urls)
+	}
+	if got := built.Experimental.Monitoring.DelayURL; got != hopt.ConnectionTestUrl {
+		t.Fatalf("monitoring delay URL = %q", got)
+	}
+}
+
+func TestMonitoringDelayURLIndependentOfHealthTargets(t *testing.T) {
+	const target = "https://latency.example.com:8443/path?q=1"
+	hopt := DefaultHiddifyOptions()
+	hopt.ConnectionTestUrl = "  " + target + "\n"
+	hopt.ConnectionTestUrls = []string{"https://fallback.example.com/", zeonBackendHealthURL}
+	built, err := BuildConfig(testConfigContext(), hopt, &ReadOptions{
+		Content: `{"outbounds":[{"type":"direct","tag":"one"},{"type":"direct","tag":"two"}]}`,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	monitor := built.Experimental.Monitoring
+	wantHealth := []string{zeonBackendHealthURL, "https://fallback.example.com/"}
+	if !slices.Equal(monitor.URLs, wantHealth) || !slices.Equal(hopt.ConnectionTestUrls, wantHealth) {
+		t.Fatalf("latency endpoint changed the health targets: %v", monitor.URLs)
+	}
+	data, err := json.Marshal(monitor)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var decoded struct {
+		DelayURL string `json:"delay_url"`
+	}
+	if err := json.Unmarshal(data, &decoded); err != nil || decoded.DelayURL != target {
+		t.Fatalf("serialized delay_url = %q, err = %v", decoded.DelayURL, err)
+	}
+	found := 0
+	for _, rule := range built.DNS.Rules {
+		for _, domain := range rule.DefaultOptions.Domain {
+			switch domain {
+			case "latency.example.com":
+				found++
+			case "latency.example.com:8443":
+				t.Fatal("DNS domain contains a port")
+			}
+		}
+	}
+	if found != 1 {
+		t.Fatalf("latency host appears in %d DNS rules, want 1", found)
+	}
+}
+
+func TestMonitoringDelayURLWithoutClashOnIPv4Only(t *testing.T) {
+	hopt := DefaultHiddifyOptions()
+	hopt.EnableClashApi = false
+	hopt.IPv6Mode = option.DomainStrategy(constant.DomainStrategyIPv4Only)
+	hopt.ConnectionTestUrl = "https://192.0.2.1/latency"
+	built, err := BuildConfig(testConfigContext(), hopt, &ReadOptions{
+		Content: `{"outbounds":[{"type":"direct","tag":"one"},{"type":"direct","tag":"two"}]}`,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	exp := built.Experimental
+	if exp == nil || exp.Monitoring == nil || exp.UnifiedDelay == nil || !exp.UnifiedDelay.Enabled {
+		t.Fatal("IPv4-only monitoring must retain unified delay without Clash")
+	}
+	mon := exp.Monitoring
+	if mon.DelayURL != hopt.ConnectionTestUrl || len(mon.URLs) == 0 || mon.URLs[0] != zeonBackendHealthURL {
+		t.Fatal("missing user delay URL or ZEON health probe")
+	}
+	if exp.ClashAPI != nil || exp.CacheFile != nil {
+		t.Fatal("monitoring enabled an unwanted Clash controller or cache")
+	}
+}
+
+func TestMonitoringDelayURLValidation(t *testing.T) {
+	for _, test := range []struct{ input, want string }{
+		{"  http://example.com/generate_204 ", "http://example.com/generate_204"},
+		{"https://1.1.1.1", "https://1.1.1.1"},
+		{zeonBackendHealthURL, zeonBackendHealthURL},
+		{"  ", ""},
+		{"relative", ""},
+		{"https:///missing-host", ""},
+		{"https://example.com:65536/check", ""},
+		{"ftp://example.com", ""},
+		{"https://user@example.com", ""},
+	} {
+		hopt := DefaultHiddifyOptions()
+		hopt.ConnectionTestUrl = test.input
+		hopt.ConnectionTestUrls = []string{zeonBackendHealthURL, "https://fallback.example.com"}
+		var built option.Options
+		setExperimental(&built, hopt)
+		mon := built.Experimental.Monitoring
+		if mon.DelayURL != test.want {
+			t.Errorf("delay URL for %q = %q, want %q", test.input, mon.DelayURL, test.want)
+		}
+		if test.want == "" {
+			data, err := json.Marshal(mon)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var fields map[string]json.RawMessage
+			if err := json.Unmarshal(data, &fields); err != nil {
+				t.Fatal(err)
+			}
+			if _, present := fields["delay_url"]; present {
+				t.Errorf("invalid delay_url was serialized for %q", test.input)
+			}
+		}
 	}
 }
 
