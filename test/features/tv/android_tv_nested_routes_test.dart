@@ -68,7 +68,8 @@ Future<GoRouter> _pumpRouter(WidgetTester tester, {required String location, boo
   tester.view.physicalSize = mobile ? const Size(393, 852) : const Size(960, 450);
   addTearDown(tester.view.resetPhysicalSize);
   addTearDown(tester.view.resetDevicePixelRatio);
-  SharedPreferences.setMockInitialValues({});
+  // Back should pop the server page. The first-run hint has its own widget test.
+  SharedPreferences.setMockInitialValues({'auto_selection_settings_hint_seen': true});
   final prefs = await SharedPreferences.getInstance();
   final container = ProviderContainer(
     overrides: [
