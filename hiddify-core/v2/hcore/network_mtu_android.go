@@ -2,6 +2,7 @@ package hcore
 
 import (
 	"errors"
+	"os"
 	"strings"
 
 	"github.com/hiddify/hiddify-core/v2/config"
@@ -35,6 +36,14 @@ func PrepareAndroidNetworkRestart(transport string, mtu int) *AndroidNetworkRest
 	if static.CoreState != CoreStates_STARTED || !dynamicTun(static.HiddifyOptions) ||
 		req == nil || req.EnableRawConfig || (req.ConfigContent == "" && req.ConfigPath == "") {
 		return nil
+	}
+	// A refresh may have removed a path-only profile. Preserve the working
+	// tunnel until there is a usable source for its replacement.
+	if req.ConfigContent == "" {
+		info, err := os.Stat(req.ConfigPath)
+		if err != nil || !info.Mode().IsRegular() || info.Size() == 0 {
+			return nil
+		}
 	}
 	box := static.Box()
 	if box == nil {
