@@ -273,7 +273,7 @@ func TestActiveProbePresentationIsInvalidatedByNewGenerationAndFullResult(t *tes
 			t.Fatal("active presentation was rejected")
 		}
 
-		monitor.resetOutboundCheckState("active", 4)
+		monitor.resetOutboundCheckState("active", 4, false)
 		presentation := monitor.OutboundsHistory("")["active"]
 		if presentation.CheckGeneration != 4 || presentation.URLTestStatus != urltest.StatusChecking || presentation.Delay != 0 {
 			t.Fatalf("new generation did not invalidate active overlay: %+v", presentation)
@@ -368,7 +368,7 @@ func TestLateActiveProbeDoesNotCoverNewerRankingRevision(t *testing.T) {
 	})
 	state := monitor.outbounds["active"]
 	staleRevision := state.rankingRevision
-	monitor.resetOutboundCheckState("active", 3)
+	monitor.resetOutboundCheckState("active", 3, false)
 
 	published := monitor.PublishActiveProbePresentation(ActiveProbeResult{
 		OutboundTag: "active",

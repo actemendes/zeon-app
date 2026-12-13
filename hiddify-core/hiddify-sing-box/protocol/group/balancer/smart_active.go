@@ -24,6 +24,8 @@ type SmartActive struct {
 	// selectionGeneration is the full cohort currently being ranked. A newer
 	// one-server ping must not replace this with a partial generation.
 	selectionGeneration uint64
+	// Generations allocated before a network handoff cannot rank the new link.
+	previousNetworkThrough uint64
 	// lastFullHistory is the last coherently completed full generation. The
 	// monitoring state is reset in-place when a new cycle starts, so keeping the
 	// snapshot here lets an active-only probe compare its live result with the
@@ -137,6 +139,9 @@ func (s *SmartActive) updateOutboundsInfo(history map[string]*adapter.URLTestHis
 	defer s.mu.Unlock()
 
 	observedGeneration := s.currentGeneration(history)
+	if s.previousNetworkThrough != 0 && observedGeneration <= s.previousNetworkThrough {
+		return false
+	}
 	if observedGeneration > s.selectionGeneration && s.generationCoversAll(history, observedGeneration) {
 		s.selectionGeneration = observedGeneration
 	}
@@ -183,10 +188,12 @@ func (s *SmartActive) updateOutboundsInfo(history map[string]*adapter.URLTestHis
 
 		candidate := s.bestBootstrapCandidate(history, generation)
 		if candidate != nil {
-			// Connect after the first verified batch, then compare once against
-			// the settled pool. Do not follow each successive batch winner.
+			// Compare every completed batch, including the last, under startup
+			// rules. The hold for scheduled upgrades starts after this cohort.
 			startMode := decisionMode(mode, true)
-			s.bootstrap = !s.bootstrapGenerationSettled(history, generation)
+			if s.bootstrapGenerationSettled(history, generation) {
+				defer func() { s.bootstrap = false }()
+			}
 			if !s.confirmed || current == nil {
 				return s.confirmActive(current, candidate, "first_confirmed_current_generation_candidate", startMode)
 			}
@@ -201,8 +208,6 @@ func (s *SmartActive) updateOutboundsInfo(history map[string]*adapter.URLTestHis
 					reason = "current_temporarily_kept_during_refresh"
 				case !ready:
 					return s.confirmActive(current, candidate, "startup_current_ineligible", startMode)
-				case s.bootstrap:
-					reason = "startup_waiting_for_settled_pool"
 				default:
 					var better bool
 					better, reason = s.significantSmartActiveAdvantage(from, to, history, state, generation)
@@ -926,7 +931,7 @@ func (s *SmartActive) significantSmartActiveAdvantage(currentTag, candidateTag s
 	// avoidUntil prevents A -> B -> A. Also prevent A -> B -> C when
 	// successive probes find marginally different winners. Confirmed
 	// failures and actual degradation use the recovery paths below.
-	if (currentState == "GOOD" || currentState == "SUSPECT") && !s.lastSwitchAt.IsZero() &&
+	if !s.bootstrap && (currentState == "GOOD" || currentState == "SUSPECT") && !s.lastSwitchAt.IsZero() &&
 		time.Since(s.lastSwitchAt) < smartActiveUpgradeInterval && !runtimeCriticalActiveIssue(current) {
 		return false, "active_upgrade_hold"
 	}
@@ -1247,7 +1252,7 @@ func (s *SmartActive) activeProbeDecisionHistory(tag string, probe *adapter.URLT
 	// still queued, recover the newest coherent generation directly from the
 	// ranking snapshot supplied by monitoring.
 	observedGeneration := s.currentGeneration(current)
-	if observedGeneration >= s.lastFullGeneration && observedGeneration != 0 && s.generationSettled(current, observedGeneration) {
+	if observedGeneration >= s.lastFullGeneration && observedGeneration > s.previousNetworkThrough && s.generationSettled(current, observedGeneration) {
 		s.selectionGeneration = max(s.selectionGeneration, observedGeneration)
 		if s.rememberFullGeneration(current, observedGeneration) {
 			s.updateEvidence(current)

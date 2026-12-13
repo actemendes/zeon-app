@@ -42,6 +42,9 @@ func (s *SmartActive) UpdateActiveProbe(tag string, probe *adapter.URLTestHistor
 	if current == nil || tag == "" || current.Tag() != tag || probe == nil || probe.Time.IsZero() {
 		return smartActiveProbeUpdate{}
 	}
+	if s.previousNetworkThrough != 0 && probe.CheckGeneration <= s.previousNetworkThrough {
+		return smartActiveProbeUpdate{}
+	}
 	if s.activeProbe.tag != tag {
 		s.activeProbe = smartActiveProbeEvidence{tag: tag}
 	}

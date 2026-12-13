@@ -6,6 +6,7 @@ import (
 
 	"github.com/sagernet/sing-box/adapter"
 	"github.com/sagernet/sing-box/common/monitoring"
+	C "github.com/sagernet/sing-box/constant"
 )
 
 const smartActiveProbeRetryDelay = 350 * time.Millisecond
@@ -24,6 +25,7 @@ type smartActiveProbeSchedule struct {
 	activeTag   string
 	activeSince time.Time
 	probeIndex  int
+	cellular    bool
 }
 
 func (s *smartActiveProbeSchedule) observe(tag string, now time.Time) bool {
@@ -37,6 +39,9 @@ func (s *smartActiveProbeSchedule) observe(tag string, now time.Time) bool {
 }
 
 func (s *smartActiveProbeSchedule) deadline() time.Time {
+	if s.cellular {
+		return s.activeSince.Add(time.Duration(s.probeIndex) * 10 * time.Second)
+	}
 	return s.activeSince.Add(smartActiveProbeOffset(s.probeIndex))
 }
 
@@ -57,6 +62,14 @@ func smartActiveProbeOffset(index int) time.Duration {
 		time.Duration(index-len(smartActiveProbeStartupOffsets)+1)*time.Minute
 }
 
+func (s *Balancer) onCellular() bool {
+	if s.network == nil || s.network.InterfaceMonitor() == nil {
+		return false
+	}
+	link := s.network.DefaultNetworkInterface()
+	return link != nil && link.Type == C.InterfaceTypeCellular
+}
+
 func (s *Balancer) monitorActiveServer() {
 	defer s.activeMonitorWG.Done()
 
@@ -68,6 +81,9 @@ func (s *Balancer) monitorActiveServer() {
 				return
 			}
 			continue
+		}
+		if cellular := s.onCellular(); schedule.cellular != cellular {
+			schedule = smartActiveProbeSchedule{cellular: cellular}
 		}
 		if schedule.observe(current, time.Now()) {
 			s.drainActiveMonitorWake()
@@ -84,11 +100,21 @@ func (s *Balancer) monitorActiveServer() {
 			continue
 		}
 
+		if schedule.cellular != s.onCellular() || time.Now().Before(schedule.deadline()) {
+			// The same tag can survive a handoff. Rebase even if the new
+			// interface has the same transport type as the old one.
+			schedule = smartActiveProbeSchedule{}
+			continue
+		}
 		s.runScheduledActiveProbe(schedule.activeTag)
 		if s.Now() != schedule.activeTag {
 			continue
 		}
 		schedule.complete()
+		// Do not replay missed ticks back-to-back after a suspended device wakes.
+		if schedule.cellular && !schedule.deadline().After(time.Now()) {
+			schedule.activeSince, schedule.probeIndex = time.Now(), 1
+		}
 	}
 }
 
@@ -147,6 +173,11 @@ func (s *Balancer) applyActiveProbe(result monitoring.ActiveProbeResult) smartAc
 
 	strategy, ok := s.strategyFn.(*SmartActive)
 	if !ok || strategy.Now() != result.OutboundTag {
+		return smartActiveProbeUpdate{}
+	}
+	// InterfaceUpdated holds strategyUpdate while advancing this fence.
+	// A late probe must not repaint the tray or list on the new link.
+	if strategy.previousNetworkThrough != 0 && result.History.CheckGeneration <= strategy.previousNetworkThrough {
 		return smartActiveProbeUpdate{}
 	}
 	if !s.monitor.PublishActiveProbePresentation(result) {

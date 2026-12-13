@@ -188,16 +188,16 @@ func TestSmartActiveFirstListedResultDoesNotPinStartupSelection(t *testing.T) {
 	}
 
 	history["netherlands"] = currentGenerationHealthyHistory(9, 51)
-	if strategy.UpdateOutboundsInfoForCompletedBatch(history, 9) {
-		t.Fatal("intermediate batch displaced a working startup route")
-	}
-	requireDecision(t, strategy, "keep", "poland")
-
-	history["latvia"] = currentGenerationHealthyHistory(9, 58)
 	if !strategy.UpdateOutboundsInfoForCompletedBatch(history, 9) {
-		t.Fatal("settled pool did not replace the initial route")
+		t.Fatal("a substantially faster intermediate batch must not wait for the whole pool")
 	}
 	requireDecision(t, strategy, "switch", "netherlands")
+
+	history["latvia"] = currentGenerationHealthyHistory(9, 58)
+	if strategy.UpdateOutboundsInfoForCompletedBatch(history, 9) {
+		t.Fatal("the settled pool displaced a better verified server")
+	}
+	requireDecision(t, strategy, "keep", "netherlands")
 	if strategy.bootstrap {
 		t.Fatal("startup remained open after every server reached a final state")
 	}

@@ -44,6 +44,7 @@ type Balancer struct {
 	router                       adapter.Router
 	outbound                     adapter.OutboundManager
 	connection                   adapter.ConnectionManager
+	network                      adapter.NetworkManager
 	logger                       log.ContextLogger
 	tags                         []string
 	link                         string
@@ -81,6 +82,7 @@ func NewLoadBalance(ctx context.Context, router adapter.Router, logger log.Conte
 		router:                       router,
 		outbound:                     service.FromContext[adapter.OutboundManager](ctx),
 		connection:                   service.FromContext[adapter.ConnectionManager](ctx),
+		network:                      service.FromContext[adapter.NetworkManager](ctx),
 		logger:                       logger,
 		tags:                         options.Outbounds,
 		tolerance:                    options.Tolerance,
@@ -259,7 +261,7 @@ func (s *Balancer) requestFailedActiveRefresh() {
 		s.failedActiveRefreshPending = false
 		return
 	}
-	if currentCheckInProgress(currentHistory) || source == "cache" || s.failedActiveRefreshPending {
+	if currentCheckInProgress(currentHistory) || source == "cache" || source == "network_change" || s.failedActiveRefreshPending {
 		return
 	}
 	s.failedActiveRefreshPending = true
