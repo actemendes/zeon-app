@@ -34,6 +34,7 @@ import com.hiddify.core.mobile.SetupOptions
 import go.Seq
 import com.hiddify.core.libbox.Libbox
 import com.hiddify.core.mobile.Mobile
+import com.hiddify.core.mobile.NetworkRestart
 
 
 import com.hiddify.core.libbox.CommandServer
@@ -385,6 +386,7 @@ class BoxService(
     @Volatile
     private var terminalStop = TerminalStop()
     private val tunOwner = TunDescriptorOwner()
+    private val mtuPolicy = NetworkMtuPolicy()
     @Volatile
     private var activeSession: ActiveSession? = null
     @Volatile
@@ -520,7 +522,7 @@ class BoxService(
 
 
     private var activeProfileName = ""
-    private suspend fun startService(generation: Long) {
+    private suspend fun startService(generation: Long, networkRestart: NetworkRestart? = null) {
         try {
             val session = activeSession
             if (session == null || session.generation != generation || !session.acceptsOperations()) {
@@ -573,9 +575,10 @@ class BoxService(
                 }
             }
 
-            DefaultNetworkMonitor.start(generation)
+            DefaultNetworkMonitor.start(generation, session.mtuMonitor::changed)
             Libbox.setMemoryLimit(!Settings.disableMemoryLimit)
-            val startsCoreHere = Settings.startCoreAfterStartingService || (service as? WatchProxyService)?.backupOnly == true
+            val startsCoreHere = networkRestart != null || Settings.startCoreAfterStartingService ||
+                (service as? WatchProxyService)?.backupOnly == true
             VpnSessionCoordinator.event("core_start_requested", generation, "owner=android starts_core=$startsCoreHere")
             var lastEndpointProbe = CommandEndpointProbe(ready = false, failureCategory = "not_attempted")
             val readiness = CoreNativeOperationCoordinator.exclusive {
@@ -617,7 +620,7 @@ class BoxService(
                         CoreStartupGate.awaitReady(
                             generation = generation,
                             startCore = if (startsCoreHere) {
-                                { Mobile.start("", "") }
+                                { if (networkRestart != null) networkRestart.start() else Mobile.start("", "") }
                             } else {
                                 null
                             },
@@ -719,19 +722,41 @@ class BoxService(
     }
 
     suspend fun serviceReload0() {
-        val previousSession = activeSession
+        reloadSession(activeSession ?: return)
+    }
+
+    private fun ownsConnectedTun(session: ActiveSession): Boolean {
+        if (ownerDestroyed || activeSession !== session || !session.tunnelRequired ||
+            !session.acceptsOperations() || !Settings.startedByUser ||
+            !VpnSessionCoordinator.isCurrent(session.generation)
+        ) return false
+        val snapshot = VpnSessionSnapshotCoordinator.current()
+        return snapshot.generation == session.generation && snapshot.provesConnected()
+    }
+
+    private suspend fun reloadSession(previousSession: ActiveSession, link: NetworkMtuPolicy.Link? = null) {
+        val networkRestart = if (link != null) {
+            if (!ownsConnectedTun(previousSession)) return
+            // Native preflight preserves the live selector, and refuses manual MTU,
+            // raw configs and profiles that can no longer be read.
+            val plan = Mobile.prepareNetworkRestart(link.transport, link.mtu) ?: return
+            if (previousSession.mtuMonitor.currentLink() != link || !ownsConnectedTun(previousSession)) return
+            plan
+        } else null
         val currentStatus = status.value
         val reloadAllowed = Settings.startedByUser &&
             currentStatus != Status.Stopped &&
             currentStatus != Status.Stopping &&
-            previousSession?.generation == sessionGeneration &&
+            previousSession.generation == sessionGeneration &&
             previousSession.acceptsOperations()
         val generation = VpnLifecycleIntentCoordinator.reserveReload(
             ownerToken = this,
-            sessionGeneration = sessionGeneration,
+            sessionGeneration = previousSession.generation,
             reloadAllowed = reloadAllowed,
-            reason = "service_reload",
-            ownerAcceptsReload = { !ownerDestroyed },
+            reason = if (networkRestart != null) "network_mtu_change" else "service_reload",
+            ownerAcceptsReload = {
+                !ownerDestroyed && activeSession === previousSession && previousSession.acceptsOperations()
+            },
         )
         if (generation == null) {
             VpnSessionCoordinator.event(
@@ -742,10 +767,15 @@ class BoxService(
             )
             return
         }
-        if (previousSession != null) {
-            if (service is WatchProxyService) WatchProxySettings.stop(service, previousSession.generation)
-            closeSession(previousSession, "service_reload")
+        if (link != null) {
+            mtuPolicy.recordRestart(SystemClock.elapsedRealtime())
+            VpnSessionCoordinator.event(
+                "network_mtu_change", generation,
+                "from=${previousSession.mtuMonitor.applied} to=${link.mtu} transport=${link.transport}",
+            )
         }
+        if (service is WatchProxyService) WatchProxySettings.stop(service, previousSession.generation)
+        closeSession(previousSession, "service_reload")
         if (!tunOwner.awaitSettled()) {
             VpnSessionCoordinator.event(
                 "service_reload_rejected",
@@ -771,7 +801,7 @@ class BoxService(
                 notification.showStarting(Settings.activeProfileName, generation)
                 publishStatus(Status.Starting, generation, "service_reload")
                 session.scope.launch {
-                    startService(generation)
+                    startService(generation, networkRestart)
                 }
                 true
             }
@@ -1184,10 +1214,12 @@ class BoxService(
     internal fun openTun(
         ownerGeneration: Long,
         descriptor: android.os.ParcelFileDescriptor,
+        mtu: Int,
         validate: () -> Unit,
     ): Int {
         val active = requireTunCallbackSession(ownerGeneration, descriptor::close)
         val fd = tunOwner.open(ownerGeneration, descriptor, validate)
+        active.mtuMonitor.applied = mtu
         active.markTunReady(protectSucceeded = true)
         VpnSessionSnapshotCoordinator.transition(ownerGeneration, VpnSessionPhase.VERIFYING) {
             it.copy(tunnelReady = true, protectSucceeded = true)
@@ -1342,6 +1374,15 @@ class BoxService(
         }
         notification.start(generation) {
             activeSession === session && session.acceptsOperations()
+        }
+        if (session.tunnelRequired) {
+            session.scope.launch {
+                session.mtuMonitor.watch(generation, mtuPolicy, { ownsConnectedTun(session) }) { link ->
+                    // closeSession cancels the old session scope. The service owns
+                    // the handoff, still fenced by the user's Stop and newer intents.
+                    serviceScope.launch { reloadSession(session, link) }.join()
+                }
+            }
         }
         return true
     }

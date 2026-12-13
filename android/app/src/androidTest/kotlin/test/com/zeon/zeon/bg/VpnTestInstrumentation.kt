@@ -51,6 +51,7 @@ class VpnTestInstrumentation : Instrumentation() {
         val shutdownTests = CoreShutdownDispatcherInstrumentedTest()
         val notificationTests = ServiceNotificationInstrumentedTest()
         val notificationUpdateTests = NotificationUpdateLimiterTest()
+        val mtuTests = NetworkMtuPolicyTest()
         val socketProtectionLogTests = SocketProtectionLogPolicyTest()
         val proxySelectionTests = ProxySelectionPersistenceInstrumentedTest(targetContext)
         val routePolicyTests = VpnRoutePolicyInstrumentedTest()
@@ -265,6 +266,17 @@ class VpnTestInstrumentation : Instrumentation() {
                 proxySelectionTests.notificationAutoReplacesDurableManualChoice()
             },
         )
+        listOf(
+            "duplicateCallbacksDoNotExtendStabilityWindow" to mtuTests::duplicateCallbacksDoNotExtendStabilityWindow,
+            "missingUnchangedAndInvalidLinksCancelPendingChange" to mtuTests::missingUnchangedAndInvalidLinksCancelPendingChange,
+            "handoffsAndNewSessionsRestartStabilityWindow" to mtuTests::handoffsAndNewSessionsRestartStabilityWindow,
+            "repeatedTowerChangesWithSameMtuNeverRestart" to mtuTests::repeatedTowerChangesWithSameMtuNeverRestart,
+            "cooldownSurvivesSessionReplacementAndOverlapsStabilization" to mtuTests::cooldownSurvivesSessionReplacementAndOverlapsStabilization,
+            "briefWifiDuringCooldownCannotCauseDelayedRestart" to mtuTests::briefWifiDuringCooldownCannotCauseDelayedRestart,
+            "rollingHalfHourAllowsOnlyTwoRestarts" to mtuTests::rollingHalfHourAllowsOnlyTwoRestarts,
+        ).forEach { (name, body) ->
+            tests += TestCase(mtuTests.javaClass.name, name) { body() }
+        }
         listOf(
             "firstSampleAtClockZeroPublishesAndTrafficWaitsFiveSeconds" to notificationUpdateTests::firstSampleAtClockZeroPublishesAndTrafficWaitsFiveSeconds,
             "repeatedZeroSpeedIsDeduplicatedButTransitionToZeroIsEventuallyShown" to notificationUpdateTests::repeatedZeroSpeedIsDeduplicatedButTransitionToZeroIsEventuallyShown,

@@ -32,6 +32,7 @@ class ActiveSession(
     }
 
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    internal val mtuMonitor = NetworkMtuMonitor()
 
     @Volatile
     var commandServer: CommandServer? = null

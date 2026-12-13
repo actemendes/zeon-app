@@ -265,7 +265,7 @@ class VPNService : VpnService(), PlatformInterfaceWrapper {
         }
 
         val pfd = builder.establish() ?: error("android: the application is not prepared or is revoked")
-        return service.openTun(ownerGeneration, pfd) {
+        return service.openTun(ownerGeneration, pfd, options.mtu) {
             verifyPlatformProtect(ownerGeneration)
         }
     }

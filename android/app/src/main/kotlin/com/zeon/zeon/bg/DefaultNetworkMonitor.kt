@@ -26,7 +26,7 @@ object DefaultNetworkMonitor {
     @Volatile
     private var listener: InterfaceUpdateListener? = null
 
-    suspend fun start(generation: Long) {
+    suspend fun start(generation: Long, onUnderlayChanged: () -> Unit = {}) {
         val owner = MonitorOwner(generation)
         synchronized(ownerLock) {
             owners[generation] = owner
@@ -35,6 +35,7 @@ object DefaultNetworkMonitor {
         DefaultNetworkListener.start(owner) { network ->
             if (currentOwner === owner) {
                 defaultNetwork = network
+                onUnderlayChanged()
                 checkDefaultInterfaceUpdate(network)
             }
         }
@@ -113,6 +114,7 @@ object DefaultNetworkMonitor {
                     continue
                 }
                 listener.updateDefaultInterface(interfaceName, interfaceIndex, false, false)
+                return
             }
         } else {
             listener.updateDefaultInterface("", -1, false, false)
