@@ -17,10 +17,14 @@ class QualityBars extends StatelessWidget {
     this.inactiveColor,
   });
 
-  static Widget fromOutbound(OutboundInfo outbound, {bool isActive = false, Color? activeColor, Color? inactiveColor}) {
+  factory QualityBars.fromOutbound(
+    OutboundInfo outbound, {
+    bool isActive = false,
+    Color? activeColor,
+    Color? inactiveColor,
+  }) {
     final status = outboundPingStatus(outbound);
-    if (status == ProxyPingStatus.internetOnly) return const _InternetOnlyWarning();
-    final hasCurrentResult = status == ProxyPingStatus.success;
+    final hasCurrentResult = status == ProxyPingStatus.success || status == ProxyPingStatus.internetOnly;
     return QualityBars(
       healthScore: hasCurrentResult && outbound.hasHealthScore() ? outbound.healthScore : null,
       success: hasCurrentResult && outbound.hasSuccess() && outbound.success,
@@ -90,39 +94,6 @@ class QualityBars extends StatelessWidget {
     if (value >= 60) return 3;
     if (value >= 30) return 2;
     return 1;
-  }
-}
-
-/// The measured delay is to Cloudflare. It does not establish that the
-/// server can reach ZEON, so keep the native Auto score out of this slot.
-class _InternetOnlyWarning extends StatelessWidget {
-  const _InternetOnlyWarning();
-
-  @override
-  Widget build(BuildContext context) {
-    final dark = Theme.of(context).brightness == Brightness.dark;
-    return Tooltip(
-      message: Localizations.localeOf(context).languageCode == 'ru'
-          ? 'Интернет доступен. Сервис ZEON не ответил.'
-          : 'Internet access is available. ZEON did not respond.',
-      triggerMode: TooltipTriggerMode.manual,
-      child: Builder(
-        builder: (context) => InkWell(
-          // Handle mouse clicks as well as taps without selecting the row.
-          onTap: () => context.findAncestorStateOfType<TooltipState>()?.ensureTooltipVisible(),
-          borderRadius: BorderRadius.circular(12),
-          child: SizedBox(
-            width: 28,
-            height: 36,
-            child: Icon(
-              Icons.warning_amber_rounded,
-              size: 18,
-              color: dark ? Colors.amber.shade300 : Colors.amber.shade900,
-            ),
-          ),
-        ),
-      ),
-    );
   }
 }
 

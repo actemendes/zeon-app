@@ -1,8 +1,9 @@
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:zeon/core/localization/translations.dart';
+import 'package:zeon/features/proxy/widget/proxy_quality_indicator.dart';
 import 'package:zeon/features/proxy/widget/proxy_tile.dart';
 import 'package:zeon/singbox/model/singbox_config_enum.dart';
 import 'package:zeon/zeoncore/generated/v2/hcore/hcore.pb.dart';
@@ -13,16 +14,12 @@ void main() {
     required IPv6Mode mode,
     required String status,
     String? pingStatus,
-    Locale locale = const Locale('en'),
     VoidCallback? onTap,
   }) async {
     await tester.pumpWidget(
       ProviderScope(
         overrides: [translationsProvider.overrideWith((ref) => TranslationsEn())],
         child: MaterialApp(
-          locale: locale,
-          supportedLocales: const [Locale('en'), Locale('ru')],
-          localizationsDelegates: GlobalMaterialLocalizations.delegates,
           home: Scaffold(
             body: SizedBox(
               width: 400,
@@ -33,6 +30,8 @@ void main() {
                   ipv6Status: status,
                   urlTestDelay: 123,
                   urlTestStatus: pingStatus,
+                  success: true,
+                  healthScore: 75,
                 ),
                 selected: false,
                 isActive: false,
@@ -55,28 +54,31 @@ void main() {
     return frame.decoration as BoxDecoration?;
   }
 
-  for (final (language, message) in [
-    ('en', 'Internet access is available. ZEON did not respond.'),
-    ('ru', 'Интернет доступен. Сервис ZEON не ответил.'),
-  ]) {
-    testWidgets('internet-only ping explains the warning without changing selection ($language)', (tester) async {
+  for (final status in ['success', 'internet_only']) {
+    testWidgets('$status ping shows bars without a tooltip and tapping them selects the server', (tester) async {
       var selections = 0;
       await pumpTile(
         tester,
         mode: IPv6Mode.disable,
         status: 'not_tested',
-        pingStatus: 'internet_only',
-        locale: Locale(language),
+        pingStatus: status,
         onTap: () => selections++,
       );
       expect(find.text('123 ms'), findsOneWidget);
       expect(find.byIcon(Icons.close_rounded), findsNothing);
-      expect(find.byTooltip(message), findsOneWidget);
-      await tester.tap(find.byIcon(Icons.warning_amber_rounded));
-      await tester.pumpAndSettle();
-      expect(find.text(message), findsOneWidget);
+      expect(find.byIcon(Icons.warning_amber_rounded), findsNothing);
+      final bars = find.byType(QualityBars);
+      expect(tester.widget<QualityBars>(bars).healthScore, 75);
+      expect(find.ancestor(of: bars, matching: find.byType(Tooltip)), findsNothing);
+
+      final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+      await mouse.addPointer();
+      addTearDown(mouse.removePointer);
+      await mouse.moveTo(tester.getCenter(bars));
+      await tester.pump(const Duration(seconds: 1));
+      expect(find.byType(Tooltip), findsNothing);
       expect(selections, 0);
-      await tester.tap(find.byType(ProxyTile));
+      await tester.tap(bars);
       await tester.pumpAndSettle();
       expect(selections, 1);
     });

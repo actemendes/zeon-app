@@ -16,7 +16,7 @@ void main() {
     expect(formatOutboundPing(OutboundInfo(urlTestStatus: 'success', urlTestDelay: 65535)), '✕');
   });
 
-  test('internet-only warning stays visible for eligible and legacy results', () {
+  test('internet-only results keep their measured delay for eligible and legacy servers', () {
     final partial = OutboundInfo(
       urlTestStatus: 'internet_only',
       urlTestDelay: 180,
@@ -59,22 +59,25 @@ void main() {
     expect(items.map((e) => e.tag), ['fast', 'slow', 'partial-b', 'partial-a', 'checking', 'not-tested', 'failed']);
   });
 
-  testWidgets('checking result with stale health score does not draw filled bars', (tester) async {
-    await tester.pumpWidget(
-      MaterialApp(
-        home: Scaffold(
-          body: QualityBars.fromOutbound(
-            OutboundInfo(urlTestStatus: 'checking', urlTestDelay: 42, healthScore: 100, success: true),
-            activeColor: Colors.green,
-            inactiveColor: Colors.grey,
+  for (final (status, filled) in [('checking', 0), ('success', 3), ('internet_only', 3)]) {
+    testWidgets('$status draws $filled filled bars for a score of 75', (tester) async {
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: QualityBars.fromOutbound(
+              OutboundInfo(urlTestStatus: status, urlTestDelay: 42, healthScore: 75, success: true),
+              activeColor: Colors.green,
+              inactiveColor: Colors.grey,
+            ),
           ),
         ),
-      ),
-    );
+      );
 
-    final boxes = tester.widgetList<DecoratedBox>(find.byType(DecoratedBox)).toList();
-    expect(boxes, hasLength(4));
-    final colors = boxes.map((box) => (box.decoration as BoxDecoration).color).toList();
-    expect(colors, everyElement(Colors.grey));
-  });
+      final boxes = tester.widgetList<DecoratedBox>(
+        find.descendant(of: find.byType(QualityBars), matching: find.byType(DecoratedBox)),
+      );
+      final colors = boxes.map((box) => (box.decoration as BoxDecoration).color);
+      expect(colors, List.generate(4, (index) => index < filled ? Colors.green : Colors.grey));
+    });
+  }
 }

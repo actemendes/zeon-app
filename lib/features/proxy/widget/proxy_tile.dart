@@ -40,9 +40,7 @@ class ProxyTile extends StatelessWidget with PresLogger {
     final tileColor = selected ? cs.primaryContainer : cs.secondaryContainer;
     final pingText = formatOutboundPing(proxy);
     final pingStatus = outboundPingStatus(proxy);
-    final pingColor = selected || pingStatus == ProxyPingStatus.internetOnly
-        ? primaryColor
-        : delayColor(context, proxy.urlTestDelay);
+    final pingColor = selected ? primaryColor : delayColor(context, proxy.urlTestDelay);
     final showIpv6Outline = ipv6Mode != IPv6Mode.disable && ipv6Status == "supported";
     final showIpv6Unavailable = ipv6Mode == IPv6Mode.only && ipv6Status == "unavailable";
 
@@ -131,15 +129,12 @@ class ProxyTile extends StatelessWidget with PresLogger {
                           ),
                         ),
                       const SizedBox(width: 8),
-                      if (showIpv6Unavailable && pingStatus == ProxyPingStatus.internetOnly)
-                        const SizedBox(width: 28)
-                      else
-                        QualityBars.fromOutbound(
-                          proxy,
-                          isActive: isActive,
-                          activeColor: selected ? primaryColor : null,
-                          inactiveColor: primaryColor.withValues(alpha: .16),
-                        ),
+                      QualityBars.fromOutbound(
+                        proxy,
+                        isActive: isActive,
+                        activeColor: selected ? primaryColor : null,
+                        inactiveColor: primaryColor.withValues(alpha: .16),
+                      ),
                     ],
                   ),
                 ],

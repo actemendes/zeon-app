@@ -14,6 +14,7 @@ import 'package:zeon/features/profile/personal/personal_profile.dart';
 import 'package:zeon/features/proxy/active/active_proxy_card.dart';
 import 'package:zeon/features/proxy/active/active_proxy_delay_indicator.dart';
 import 'package:zeon/features/proxy/active/active_proxy_notifier.dart';
+import 'package:zeon/features/proxy/widget/proxy_quality_indicator.dart';
 import 'package:zeon/gen/translations_ru.g.dart';
 import 'package:zeon/zeoncore/generated/v2/hcore/hcore.pb.dart';
 import 'package:zeon/zeoncore/vpn_session_snapshot.dart';
@@ -201,6 +202,44 @@ void main() {
     await tester.pump();
     expect(find.text('42 ms'), findsNothing);
     expect(find.text('${TranslationsEn().pages.proxies.autoSelection} • Server C'), findsOneWidget);
+  });
+
+  testWidgets('Home internet-only ping keeps normal quality bars and no warning tooltip', (tester) async {
+    final source = _SnapshotSource(_snapshot());
+    addTearDown(source.close);
+    final slot = find.byKey(const ValueKey('home_connected_ping_slot'));
+    final bars = find.descendant(of: slot, matching: find.byType(QualityBars));
+    final barSlot = find.ancestor(of: bars, matching: find.byType(AnimatedSwitcher)).first;
+    Future<(Size, Size)> measure(String status) async {
+      final container = _androidContainer(
+        source,
+        status: const Connected(),
+        activeProxy: OutboundInfo(
+          tag: 'server-a',
+          tagDisplay: 'Server A',
+          type: 'proxy',
+          urlTestStatus: status,
+          urlTestDelay: 42,
+          healthScore: 76,
+          success: true,
+        ),
+      );
+      addTearDown(container.dispose);
+      await _pumpAndroidFooter(tester, container);
+      await tester.pumpAndSettle();
+      expect(find.text('42 ms'), findsOneWidget);
+      expect(find.descendant(of: slot, matching: find.byIcon(Icons.warning_amber_rounded)), findsNothing);
+      expect(find.descendant(of: slot, matching: find.byType(Tooltip)), findsNothing);
+      final quality = tester.widget<QualityBars>(bars);
+      expect(quality.healthScore, 76);
+      expect(quality.success, isTrue);
+      final size = (tester.getSize(slot), tester.getSize(barSlot));
+      await tester.pumpWidget(const SizedBox.shrink());
+      return size;
+    }
+
+    final normalSize = await measure('success');
+    expect(await measure('internet_only'), normalSize);
   });
 
   testWidgets('connected ping slot follows its text width without changing height', (tester) async {
