@@ -33,6 +33,10 @@ func TestNativeLogCallbackDoesNotReenterSourceLogger(t *testing.T) {
 			writer := &debugCallbackWriter{}
 			factory := log.NewDefaultFactory(context.Background(), log.Formatter{}, io.Discard, "", writer, false)
 			t.Cleanup(func() { _ = factory.Close() })
+			// The platform writer only receives buffered lifecycle events after Start.
+			if err := factory.Start(); err != nil {
+				t.Fatal(err)
+			}
 			log.SetStdLogger(factory.Logger())
 			sub := static.logObserver.Subscribe(8)
 			t.Cleanup(func() { static.logObserver.Unsubscribe(sub) })

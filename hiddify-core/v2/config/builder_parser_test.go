@@ -15,13 +15,15 @@ func testConfigContext() context.Context {
 
 func TestEnsureBackendHealthConnectionTestPreservesUserPreference(t *testing.T) {
 	hopt := DefaultHiddifyOptions()
-	hopt.ConnectionTestUrl = "https://example.com/custom-check"
+	// Exercise the unblocked path without relying on a live DNS lookup.
+	const customURL = "https://192.0.2.1/custom-check"
+	hopt.ConnectionTestUrl = customURL
 
 	ensureBackendHealthConnectionTest(hopt)
 
 	want := []string{
 		zeonBackendHealthURL,
-		"https://example.com/custom-check",
+		customURL,
 		"https://zeon-vps.link/generate_204",
 		"http://captive.apple.com/generate_204",
 		"https://cp.cloudflare.com",
@@ -35,7 +37,7 @@ func TestEnsureBackendHealthConnectionTestPreservesUserPreference(t *testing.T) 
 			t.Fatalf("connection test URLs = %v, want %v", hopt.ConnectionTestUrls, want)
 		}
 	}
-	if hopt.ConnectionTestUrl != "https://example.com/custom-check" {
+	if hopt.ConnectionTestUrl != customURL {
 		t.Fatalf("user connection test URL changed to %q", hopt.ConnectionTestUrl)
 	}
 }
