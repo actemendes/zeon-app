@@ -1,6 +1,9 @@
 import 'dart:io';
 
 import 'package:flutter/material.dart';
+import 'package:riverpod_annotation/riverpod_annotation.dart';
+import 'package:tray_manager/tray_manager.dart';
+import 'package:window_manager/window_manager.dart';
 import 'package:zeon/core/localization/translations.dart';
 import 'package:zeon/core/model/constants.dart';
 import 'package:zeon/features/connection/model/connection_status.dart';
@@ -9,12 +12,8 @@ import 'package:zeon/features/proxy/active/active_proxy_notifier.dart';
 import 'package:zeon/features/settings/data/config_option_repository.dart';
 import 'package:zeon/features/window/notifier/window_notifier.dart';
 import 'package:zeon/gen/assets.gen.dart';
-import 'package:zeon/zeoncore/generated/v2/hcore/hcore.pb.dart';
 import 'package:zeon/singbox/model/singbox_config_enum.dart';
 import 'package:zeon/utils/utils.dart';
-import 'package:riverpod_annotation/riverpod_annotation.dart';
-import 'package:tray_manager/tray_manager.dart';
-import 'package:window_manager/window_manager.dart';
 
 part 'system_tray_notifier.g.dart';
 
@@ -30,10 +29,9 @@ class SystemTrayNotifier extends _$SystemTrayNotifier with TrayListener, AppLogg
   DateTime? _lastTooltipUpdatedAt;
   _TraySnapshot? _pendingSnapshot;
   Future<void> _trayUpdateQueue = Future.value();
-  bool _trayUpdateDraining = false;
 
   @override
-  Future<void> build() async {
+  Future<void> build() {
     assert(PlatformUtils.isDesktop);
     if (!_listenerAdded) {
       trayManager.addListener(this);
@@ -43,25 +41,20 @@ class SystemTrayNotifier extends _$SystemTrayNotifier with TrayListener, AppLogg
         _listenerAdded = false;
       });
     }
-    await _queueTrayUpdate(await _buildTraySnapshot());
+    return _queueTrayUpdate(_buildTraySnapshot());
   }
 
-  Future<_TraySnapshot> _buildTraySnapshot() async {
-    final t = await ref.watch(translationsProvider.future);
-    final urlTestDelay = await ref
-        .watch(activeProxyNotifierProvider.future)
-        .catchError((e) {
-          loggy.warning("error getting active proxy", e);
-          return OutboundInfo(urlTestDelay: 0);
-        })
-        .then((connection) => connection.urlTestDelay);
-    final connection = await ref
-        .watch(connectionNotifierProvider.future)
-        .catchError((e) {
-          loggy.warning("error getting connection status", e);
-          return const ConnectionStatus.disconnected();
-        })
-        .then((connection) => _modifyConnectionStatus(connection, urlTestDelay));
+  _TraySnapshot _buildTraySnapshot() {
+    // A disconnected service emits no active proxy. Subscribe to the current
+    // state, never wait on a first event to create the icon or the menu.
+    final t = ref.watch(translationsProvider).valueOrNull ?? TranslationsEn();
+    final status = ref.watch(connectionNotifierProvider);
+    final connection = status.valueOrNull ?? const Disconnected();
+    final disabled = status.isLoading || connection.isSwitching;
+    final delay = connection.isConnected
+        ? ref.watch(activeProxyNotifierProvider.select((proxy) => proxy.asData?.value.urlTestDelay))
+        : null;
+    final urlTestDelay = delay != null && delay > 0 && delay < 65000 ? delay : null;
     final serviceMode = ref.watch(ConfigOptions.serviceMode);
     final serviceModeChoices = ServiceMode.choices;
 
@@ -70,7 +63,7 @@ class SystemTrayNotifier extends _$SystemTrayNotifier with TrayListener, AppLogg
     final menuSignature = [
       PlatformUtils.isLinux,
       connectionLabel,
-      connection.isSwitching,
+      disabled,
       serviceMode.name,
       t.common.dashboard,
       t.pages.settings.inbound.serviceMode,
@@ -81,25 +74,21 @@ class SystemTrayNotifier extends _$SystemTrayNotifier with TrayListener, AppLogg
     return _TraySnapshot(
       iconPath: _trayIconPath(connection),
       tooltip: _trayTooltip(connection, urlTestDelay, t),
-      tooltipStatusKey: connectionLabel,
-      menu: _trayMenu(connection, serviceMode, serviceModeChoices, t),
+      tooltipStatusKey: '$connectionLabel|${urlTestDelay != null}',
+      menu: _trayMenu(connection, serviceMode, serviceModeChoices, t, disabled),
       menuSignature: menuSignature,
     );
   }
 
   Future<void> _queueTrayUpdate(_TraySnapshot snapshot) {
     _pendingSnapshot = snapshot;
-    if (_trayUpdateDraining) return _trayUpdateQueue;
-
-    _trayUpdateDraining = true;
+    // Always schedule a drain, including for a status arriving between the
+    // last write and completion of the previous future.
     return _trayUpdateQueue = _trayUpdateQueue
         .catchError((Object e, StackTrace st) {
           loggy.warning('previous tray update failed', e, st);
         })
-        .then((_) => _drainTrayUpdates())
-        .whenComplete(() {
-          _trayUpdateDraining = false;
-        });
+        .then((_) => _drainTrayUpdates());
   }
 
   Future<void> _drainTrayUpdates() async {
@@ -166,10 +155,11 @@ class SystemTrayNotifier extends _$SystemTrayNotifier with TrayListener, AppLogg
     ServiceMode serviceMode,
     List<ServiceMode> serviceModeChoices,
     Translations t,
+    bool disabled,
   ) => Menu(
     items: [
       if (PlatformUtils.isLinux) ...[MenuItem(key: 'dashboard', label: t.common.dashboard), MenuItem.separator()],
-      MenuItem(key: 'connection', label: _connectionMenuLabel(connection, t), disabled: connection.isSwitching),
+      MenuItem(key: 'connection', label: _connectionMenuLabel(connection, t), disabled: disabled),
       if (serviceModeChoices.length > 1)
         MenuItem.submenu(
           label: t.pages.settings.inbound.serviceMode,
@@ -197,40 +187,30 @@ class SystemTrayNotifier extends _$SystemTrayNotifier with TrayListener, AppLogg
   String _trayIconPath(ConnectionStatus status) {
     final isDarkMode = WidgetsBinding.instance.platformDispatcher.platformBrightness == Brightness.dark;
     const images = Assets.images;
-    final isWindows = PlatformUtils.isWindows;
+    // Windows taskbar and app brightness can differ. The app icon has an
+    // opaque contrasting background, unlike the white-only idle tray mark.
+    if (PlatformUtils.isWindows) {
+      return status.isConnected ? images.trayIconConnectedIco : 'assets/images/source/zeon.ico';
+    }
     switch (status) {
       case Connected():
-        return isWindows ? images.trayIconConnectedIco : images.trayIconConnectedPng.path;
+        return images.trayIconConnectedPng.path;
       case Connecting():
       case Disconnecting():
-        return isWindows ? images.trayIconDisconnectedIco : images.trayIconDisconnectedPng.path;
+        return images.trayIconDisconnectedPng.path;
       case Disconnected():
-        return isWindows
-            ? isDarkMode
-                  ? images.trayIconIco
-                  : images.trayIconDarkIco
-            : isDarkMode
-            ? images.trayIconDarkPng.path
-            : images.trayIconPng.path;
+        return isDarkMode ? images.trayIconDarkPng.path : images.trayIconPng.path;
     }
   }
 
-  String _trayTooltip(ConnectionStatus connection, int urlTestDelay, Translations t) {
+  String _trayTooltip(ConnectionStatus connection, int? urlTestDelay, Translations t) {
     final r = "${Constants.appName} - ${connection.present(t)}";
-    if (connection is Connected) {
+    if (urlTestDelay != null) {
       if (Platform.isMacOS) windowManager.setBadgeLabel("${urlTestDelay}ms");
-      return '$r : ${urlTestDelay}ms"';
+      return '$r : ${urlTestDelay}ms';
     } else {
       if (Platform.isMacOS) windowManager.setBadgeLabel("-ms");
       return r;
-    }
-  }
-
-  ConnectionStatus _modifyConnectionStatus(ConnectionStatus connection, int urlTestDelay) {
-    if (connection is Connected) {
-      return urlTestDelay > 0 && urlTestDelay < 65000 ? const Connected() : const Connecting();
-    } else {
-      return connection;
     }
   }
 

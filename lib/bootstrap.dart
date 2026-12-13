@@ -299,6 +299,11 @@ Future<ProviderContainer> _bootstrapContainer(
   await _init("translations", () => container.read(translationsProvider.future));
 
   await _init("zeon-core", () => container.read(zeonCoreServiceProvider).init());
+  if (PlatformUtils.isWindows && initializeDesktopUi && !kIsWeb) {
+    // Silent starts must be reachable before profile import or refresh can
+    // stall. The window, local settings, translations and core are ready.
+    _initSystemTrayInBackground(container);
+  }
   final mobileBootstrapImportService = container.read(mobileBootstrapImportServiceProvider);
   if (PlatformUtils.isMobile) {
     await _safeInit(
@@ -353,7 +358,7 @@ Future<ProviderContainer> _bootstrapContainer(
     //   timeout: 1000,
     // );
 
-    if (PlatformUtils.isDesktop && initializeDesktopUi) {
+    if (PlatformUtils.isDesktop && !PlatformUtils.isWindows && initializeDesktopUi) {
       _initSystemTrayInBackground(container);
     }
 
