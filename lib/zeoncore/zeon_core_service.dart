@@ -1802,6 +1802,9 @@ class ZeonCoreService with InfraLogger {
 
         if (_isMissingTunPrivilege()) {
           loggy.warning("the core process has no privileges to create TUN");
+          // The operation already published "starting", and no core will end it.
+          _transitionLifecycle(_CoreLifecycleState.stopped, reason: "missing TUN privilege");
+          statusController.add(currentState = const CoreStatus.stopped());
           return left(const ConnectionFailure.missingPrivilege());
         }
 
