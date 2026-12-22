@@ -19,6 +19,7 @@ import 'package:zeon/core/model/environment.dart';
 import 'package:zeon/core/preferences/general_preferences.dart';
 import 'package:zeon/core/preferences/preferences_migration.dart';
 import 'package:zeon/core/preferences/preferences_provider.dart';
+import 'package:zeon/core/security/linux_file_secret_storage.dart';
 import 'package:zeon/core/theme/app_theme_mode.dart';
 import 'package:zeon/core/theme/theme_preferences.dart';
 import 'package:zeon/features/app/widget/app.dart';
@@ -43,6 +44,7 @@ import 'package:zeon/zeoncore/zeon_core_service_provider.dart';
 
 Future<void> lazyBootstrap(WidgetsBinding widgetsBinding, Environment env) async {
   _writeWindowsStartupMarker("dart_lazy_bootstrap_entered");
+  if (!kIsWeb && PlatformUtils.isLinux) LinuxFileSecretStorage.register();
   final shouldPreserveNativeSplash = await _shouldShowNativeSplashOnThisRun();
   _writeWindowsStartupMarker("dart_native_splash_decided");
   if (shouldPreserveNativeSplash) {
@@ -299,7 +301,7 @@ Future<ProviderContainer> _bootstrapContainer(
   await _init("translations", () => container.read(translationsProvider.future));
 
   await _init("zeon-core", () => container.read(zeonCoreServiceProvider).init());
-  if (PlatformUtils.isWindows && initializeDesktopUi && !kIsWeb) {
+  if ((PlatformUtils.isWindows || PlatformUtils.isLinux) && initializeDesktopUi && !kIsWeb) {
     // Silent starts must be reachable before profile import or refresh can
     // stall. The window, local settings, translations and core are ready.
     _initSystemTrayInBackground(container);
@@ -358,7 +360,7 @@ Future<ProviderContainer> _bootstrapContainer(
     //   timeout: 1000,
     // );
 
-    if (PlatformUtils.isDesktop && !PlatformUtils.isWindows && initializeDesktopUi) {
+    if (PlatformUtils.isMacOS && initializeDesktopUi) {
       _initSystemTrayInBackground(container);
     }
 

@@ -188,20 +188,49 @@ var (
 	mu                                    = sync.Mutex{}
 )
 
-// StartGrpcServerByMode starts a gRPC server on the specified address with mTLS.
-func StartGrpcServerByMode(listenAddressG string, mode SetupMode) (*grpc.Server, error) {
+// UnixListenPrefix selects a filesystem socket instead of a loopback port. Its
+// permissions keep other local users away from the unauthenticated API.
+const UnixListenPrefix = "unix:"
+
+func validateTCPListenAddress(listenAddressG string) error {
 	// Validate the listen address
 	if !strings.Contains(listenAddressG, ":") {
-		return nil, fmt.Errorf("invalid listen address (no port): %s", listenAddressG)
+		return fmt.Errorf("invalid listen address (no port): %s", listenAddressG)
 	}
 	// Convert the port from string to uint16
 	portStr := strings.Split(listenAddressG, ":")[1]
 	port, err := strconv.ParseUint(portStr, 10, 16)
 	if err != nil {
-		return nil, fmt.Errorf("failed to convert port %s to uint16: %v", portStr, err)
+		return fmt.Errorf("failed to convert port %s to uint16: %v", portStr, err)
 	}
 	if hutils.IsPortInUse(uint16(port)) {
-		return nil, fmt.Errorf("port %s is already in use", portStr)
+		return fmt.Errorf("port %s is already in use", portStr)
+	}
+	return nil
+}
+
+func listenManagement(listenAddressG string) (net.Listener, error) {
+	path, isUnix := strings.CutPrefix(listenAddressG, UnixListenPrefix)
+	if !isUnix {
+		return net.Listen("tcp", listenAddressG)
+	}
+	listener, err := net.Listen("unix", path)
+	if err != nil {
+		return nil, err
+	}
+	if err := os.Chmod(path, 0o600); err != nil {
+		listener.Close()
+		return nil, err
+	}
+	return listener, nil
+}
+
+// StartGrpcServerByMode starts a gRPC server on the specified address with mTLS.
+func StartGrpcServerByMode(listenAddressG string, mode SetupMode) (*grpc.Server, error) {
+	if !strings.HasPrefix(listenAddressG, UnixListenPrefix) {
+		if err := validateTCPListenAddress(listenAddressG); err != nil {
+			return nil, err
+		}
 	}
 	// Fetch the server private key and public key from the database
 	if _, exists := grpcServer[mode]; exists {
@@ -257,7 +286,7 @@ func StartGrpcServerByMode(listenAddressG string, mode SetupMode) (*grpc.Server,
 	RegisterCoreServer(grpcServer[mode], &CoreService{})
 	hello.RegisterHelloServer(grpcServer[mode], &hello.HelloService{})
 	// Listen on the provided address
-	lis, err := net.Listen("tcp", listenAddressG)
+	lis, err := listenManagement(listenAddressG)
 	if err != nil {
 		Log(LogLevel_ERROR, LogType_CORE, fmt.Sprintf("failed to listen on %s: %v\n", listenAddressG, err))
 		return nil, err

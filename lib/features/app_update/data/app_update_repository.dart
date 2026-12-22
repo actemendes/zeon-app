@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'package:flutter/foundation.dart';
 import 'package:fpdart/fpdart.dart';
 import 'package:zeon/core/http_client/dio_http_client.dart';
 import 'package:zeon/core/model/constants.dart';
@@ -10,7 +11,8 @@ import 'package:zeon/features/app_update/model/remote_version_entity.dart';
 import 'package:zeon/utils/utils.dart';
 
 abstract interface class AppUpdateRepository {
-  TaskEither<AppUpdateFailure, RemoteVersionEntity> getLatestVersion({
+  /// Null when the catalog has no release for this platform.
+  TaskEither<AppUpdateFailure, RemoteVersionEntity?> getLatestVersion({
     bool includePreReleases = false,
     Release release = Release.general,
   });
@@ -22,7 +24,7 @@ class AppUpdateRepositoryImpl with ExceptionHandler, InfraLogger implements AppU
   final DioHttpClient httpClient;
 
   @override
-  TaskEither<AppUpdateFailure, RemoteVersionEntity> getLatestVersion({
+  TaskEither<AppUpdateFailure, RemoteVersionEntity?> getLatestVersion({
     bool includePreReleases = false,
     Release release = Release.general,
   }) {
@@ -61,7 +63,12 @@ class AppUpdateRepositoryImpl with ExceptionHandler, InfraLogger implements AppU
         return left(const AppUpdateFailure.unexpected("no releases found in repository"));
       }
 
-      final releases = releaseList.map((e) => GithubReleaseParser.parse(e as Map<String, dynamic>)).toList();
+      final published = releaseList
+          .cast<Map<String, dynamic>>()
+          .where((release) => defaultTargetPlatform != TargetPlatform.linux || GithubReleaseParser.hasLinuxAsset(release))
+          .toList();
+      if (published.isEmpty) return right(null);
+      final releases = published.map(GithubReleaseParser.parse).toList();
       late RemoteVersionEntity latest;
       if (includePreReleases) {
         latest = releases.first;

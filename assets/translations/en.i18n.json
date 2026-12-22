@@ -1243,6 +1243,7 @@
       "serviceNotRunning": "Service is not running",
       "missingPrivilege": "Missing privilege",
       "missingPrivilegeMsg": "Run the app as administrator to use VPN mode.",
+      "missingPrivilegeLinuxMsg": "The ZEON core is not allowed to create a VPN interface. Reinstall the zeon package or choose another service mode.",
       "invalidConfigOptions": "Invalid configuration options",
       "invalidConfig": "Invalid configuration"
     },

@@ -284,7 +284,7 @@ class _HomeConnectionBody extends ConsumerWidget {
                     mainAxisSize: MainAxisSize.min,
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
-                      if (PlatformUtils.isWindows)
+                      if (PlatformUtils.isWindows || PlatformUtils.isLinux)
                         _HomeQuickSettingsButton(label: MaterialLocalizations.of(context).showMenuTooltip),
                       const ActiveProxyFooter(margin: EdgeInsets.zero),
                       if (tablet) const HomePremiumAccessButton(padding: EdgeInsets.only(top: 12)),
@@ -493,7 +493,7 @@ class _HomeQuickSettingsButton extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    if (!PlatformUtils.isWindows) return const SizedBox.shrink();
+    if (!PlatformUtils.isWindows && !PlatformUtils.isLinux) return const SizedBox.shrink();
 
     final theme = Theme.of(context);
     final backgroundColor = theme.navigationBarTheme.backgroundColor ?? theme.colorScheme.surface;

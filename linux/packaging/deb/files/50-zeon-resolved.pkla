@@ -1,0 +1,6 @@
+[ZEON tunnel DNS]
+Identity=unix-user:*
+Action=org.freedesktop.resolve1.set-dns-servers;org.freedesktop.resolve1.set-domains;org.freedesktop.resolve1.set-default-route;org.freedesktop.resolve1.revert
+ResultAny=no
+ResultInactive=no
+ResultActive=yes

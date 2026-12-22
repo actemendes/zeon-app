@@ -6,7 +6,7 @@ import 'package:gap/gap.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:installed_apps/app_info.dart';
 import 'package:installed_apps/installed_apps.dart';
-import 'package:zeon/features/per_app_proxy/data/windows_installed_apps_service.dart';
+import 'package:zeon/features/per_app_proxy/data/desktop_installed_apps_service.dart';
 import 'package:zeon/utils/platform_utils.dart';
 
 class SettingDetailChips<T extends Object> extends HookConsumerWidget {
@@ -184,7 +184,7 @@ class SettingDetailChip<T extends Object> extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final theme = Theme.of(context);
     final strVal = '$value';
-    final isWindowsExe = PlatformUtils.isDesktop && strVal.toLowerCase().endsWith('.exe');
+    final isExecutable = PlatformUtils.isDesktop && DesktopInstalledAppsService.isApplicationIdentifier(strVal);
     return Container(
       decoration: BoxDecoration(
         color: theme.colorScheme.surface,
@@ -192,7 +192,7 @@ class SettingDetailChip<T extends Object> extends ConsumerWidget {
       ),
       child: isPackageName
           ? AndroidAppInfo(packageName: strVal)
-          : isWindowsExe
+          : isExecutable
           ? _DesktopExecutableChipContent(executablePath: strVal)
           : Padding(
               padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
@@ -210,8 +210,8 @@ class _DesktopExecutableChipContent extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
-    final Uint8List? icon = WindowsInstalledAppsService.extractExecutableIcon(executablePath);
-    final label = WindowsInstalledAppsService.friendlyProgramName(executablePath);
+    final Uint8List? icon = DesktopInstalledAppsService.extractExecutableIcon(executablePath);
+    final label = DesktopInstalledAppsService.friendlyProgramName(executablePath);
     return Padding(
       padding: const EdgeInsetsDirectional.fromSTEB(6, 4, 10, 4),
       child: Row(
@@ -254,10 +254,10 @@ class AndroidAppInfo extends HookConsumerWidget {
   }
 
   Future<AppInfo?> getAppInfo() async {
-    if (PlatformUtils.isDesktop && packageName.toLowerCase().endsWith('.exe')) {
+    if (PlatformUtils.isDesktop && DesktopInstalledAppsService.isApplicationIdentifier(packageName)) {
       return AppInfo(
-        name: WindowsInstalledAppsService.friendlyProgramName(packageName),
-        icon: WindowsInstalledAppsService.extractExecutableIcon(packageName),
+        name: DesktopInstalledAppsService.friendlyProgramName(packageName),
+        icon: DesktopInstalledAppsService.extractExecutableIcon(packageName),
         packageName: packageName,
         versionName: '',
         versionCode: 1,

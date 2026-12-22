@@ -64,6 +64,8 @@ class MobileBootstrapImportService with InfraLogger {
   final MobileSensitiveStorage _sensitiveStorage;
   Future<bool>? _runInFlight;
   Future<bool>? _postConnectionRunInFlight;
+  /// Linux shares the Windows start: no embedded profile, one retry from the UI.
+  static bool get _isRetryingDesktop => PlatformUtils.isWindows || PlatformUtils.isLinux;
   final WindowsBootstrapUiRetryPolicy _windowsUiRetryPolicy = WindowsBootstrapUiRetryPolicy();
 
   Future<bool> run({
@@ -72,22 +74,22 @@ class MobileBootstrapImportService with InfraLogger {
   }) async {
     try {
       final result = await runOrThrow(skipIfAlreadyDone: skipIfAlreadyDone, mode: mode);
-      if (PlatformUtils.isWindows && mode == MobileConnLinkImportMode.standard) {
+      if (_isRetryingDesktop && mode == MobileConnLinkImportMode.standard) {
         _windowsUiRetryPolicy.recordSuccess();
       }
       return result;
     } catch (error) {
-      if (PlatformUtils.isWindows && mode == MobileConnLinkImportMode.standard) {
+      if (_isRetryingDesktop && mode == MobileConnLinkImportMode.standard) {
         _windowsUiRetryPolicy.recordFailure(error);
       }
       return false;
     }
   }
 
-  /// Performs at most one Windows-only retry after the Navigator and normal UI
+  /// Performs at most one Windows or Linux retry after the Navigator and normal UI
   /// lifecycle exist. Valid HTTP/server failures are deliberately not retried.
   Future<bool> retryWindowsAfterUiIfNeeded() async {
-    if (!PlatformUtils.isWindows || _windowsUiRetryPolicy.consumed) return false;
+    if (!_isRetryingDesktop || _windowsUiRetryPolicy.consumed) return false;
     final startupRun = _runInFlight;
     if (startupRun != null) {
       try {
@@ -187,7 +189,7 @@ class MobileBootstrapImportService with InfraLogger {
           loggy.info("mobile auto import succeeded from saved conn_link");
           return true;
         } catch (error) {
-          if (!shouldContinueAfterSavedConnLinkFailure(isWindows: PlatformUtils.isWindows, error: error)) rethrow;
+          if (!shouldContinueAfterSavedConnLinkFailure(isWindows: _isRetryingDesktop, error: error)) rethrow;
           // A stale/unreachable saved link must not permanently block the
           // already-supported lookup/create fallback on Windows.
           loggy.warning('Windows bootstrap: saved conn_link transport failed; continuing safe API fallback');

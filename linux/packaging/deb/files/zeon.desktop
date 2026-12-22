@@ -1,0 +1,14 @@
+[Desktop Entry]
+Type=Application
+Name=ZEON
+GenericName=VPN
+Comment=ZEON VPN client
+Comment[ru]=VPN-клиент ZEON
+Exec=/opt/zeon/zeon %U
+Icon=zeon
+Terminal=false
+Categories=Network;
+Keywords=ZEON;VPN;Proxy;
+StartupNotify=true
+StartupWMClass=app.zeonvpn.com
+MimeType=x-scheme-handler/zeon;x-scheme-handler/v2ray;x-scheme-handler/v2rayn;x-scheme-handler/v2rayng;x-scheme-handler/clash;x-scheme-handler/clashmeta;x-scheme-handler/sing-box;

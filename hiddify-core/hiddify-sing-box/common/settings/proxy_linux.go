@@ -58,6 +58,10 @@ func (p *LinuxSystemProxy) IsEnabled() bool {
 }
 
 func (p *LinuxSystemProxy) Enable() error {
+	// Claim before the first change: a core killed halfway must be recoverable.
+	if err := p.claim(); err != nil {
+		return err
+	}
 	if p.hasGSettings {
 		err := p.runAsUser("gsettings", "set", "org.gnome.system.proxy.http", "enabled", "true")
 		if err != nil {
@@ -124,6 +128,7 @@ func (p *LinuxSystemProxy) Disable() error {
 		}
 	}
 	p.isEnabled = false
+	p.release()
 	return nil
 }
 

@@ -1,0 +1,15 @@
+#!/bin/sh
+set -e
+
+if [ "$1" = configure ]; then
+  # TUN needs CAP_NET_ADMIN. Only the core gets it; the interface has none.
+  if ! setcap cap_net_admin,cap_net_raw,cap_net_bind_service=ep /opt/zeon/lib/zeon-core; then
+    echo "zeon: file capabilities are not supported here, VPN mode will be unavailable" >&2
+  fi
+  # An old AppImage entry in a home directory hides the packaged one.
+  for entry in /home/*/.local/share/applications/zeon.desktop; do
+    if [ -f "$entry" ] && grep -q '\.AppImage' "$entry"; then
+      rm -f "$entry"
+    fi
+  done
+fi

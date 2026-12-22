@@ -12,6 +12,7 @@ import 'package:zeon/gen/zeon_core_generated_bindings.dart';
 import 'package:zeon/singbox/model/core_status.dart';
 import 'package:zeon/utils/custom_loggers.dart';
 import 'package:zeon/zeoncore/core_interface/core_interface.dart';
+import 'package:zeon/zeoncore/core_interface/linux_core_host.dart';
 import 'package:zeon/zeoncore/generated/v2/hcommon/common.pb.dart';
 import 'package:zeon/zeoncore/generated/v2/hcore/hcore.pb.dart';
 import 'package:zeon/zeoncore/generated/v2/hcore/hcore_service.pbgrpc.dart';
@@ -23,9 +24,22 @@ typedef StopFunc = Pointer<Utf8> Function();
 typedef StopFuncDart = Pointer<Utf8> Function();
 
 class CoreInterfaceDesktop extends CoreInterface with InfraLogger {
-  CoreInterfaceDesktop({CoreClient? commandClient, ClientChannel Function()? lifecycleChannelFactory})
-    : _commandClient = commandClient,
-      _lifecycleChannelFactory = lifecycleChannelFactory;
+  CoreInterfaceDesktop({
+    CoreClient? commandClient,
+    ClientChannel Function()? lifecycleChannelFactory,
+    bool? useHostProcess,
+    String? hostExecutable,
+  }) : _commandClient = commandClient,
+       _lifecycleChannelFactory = lifecycleChannelFactory,
+       _useHostProcess = useHostProcess ?? Platform.isLinux,
+       _hostExecutable = hostExecutable;
+
+  /// Linux runs the core in a separate process with file capabilities; other
+  /// desktops load it into this process.
+  final bool _useHostProcess;
+  final String? _hostExecutable;
+  LinuxCoreHost? _host;
+  final StreamController<int> _unexpectedExits = StreamController<int>.broadcast();
 
   CoreClient? _commandClient;
   final ClientChannel Function()? _lifecycleChannelFactory;
@@ -77,7 +91,7 @@ class CoreInterfaceDesktop extends CoreInterface with InfraLogger {
     }
   }
 
-  int? _port;
+  ({Object host, int port})? _endpoint;
   Future<String>? _setupOperation;
   int _sessionGeneration = 0;
   int? _confirmedStoppedGeneration;
@@ -104,18 +118,22 @@ class CoreInterfaceDesktop extends CoreInterface with InfraLogger {
   }
 
   Future<String> _setupOnce(Directories directories, bool debug, int mode) async {
+    if (_useHostProcess) {
+      final host = await LinuxCoreHost.start(
+        directories,
+        debug: debug,
+        executable: _hostExecutable,
+        onExit: _handleHostExit,
+      );
+      _host = host;
+      _endpoint = (host: host.address, port: 0);
+      return _connectManagementClients();
+    }
+
     // A fixed desktop port can attach ZEON to an unrelated Hiddify-derived
     // process. Allocate a process-owned loopback endpoint instead.
     final port = await _allocateLoopbackPort();
-    _port = port;
-    const channelOption = ChannelCredentials.insecure();
-    final helloClient = HelloClient(
-      ClientChannel(
-        managementHost,
-        port: port,
-        options: const ChannelOptions(credentials: channelOption),
-      ),
-    );
+    _endpoint = (host: managementHost, port: port);
 
     final err = using((arena) {
       final errPtr = _box.setup(
@@ -135,39 +153,64 @@ class CoreInterfaceDesktop extends CoreInterface with InfraLogger {
       }
     });
     if (err.isNotEmpty) {
-      _port = null;
+      _endpoint = null;
       return err;
     }
-    final res = await _sayHelloWhenReady(helloClient);
-    loggy.info("desktop core management endpoint ready: ${res.message.isNotEmpty}");
+    return _connectManagementClients();
+  }
 
-    bgClient = fgClient = CoreClient(
-      ClientChannel(
-        managementHost,
-        port: port,
-        options: const ChannelOptions(
-          credentials: ChannelCredentials.insecure(),
-          // credentials: ChannelCredentials.secure(
-          //   password: secret,
-          //   onBadCertificate: (certificate, host) => true,
-          // ),
-        ),
+  ClientChannel _openChannel() {
+    final endpoint = _endpoint!;
+    return ClientChannel(
+      endpoint.host,
+      port: endpoint.port,
+      options: ChannelOptions(
+        // The default authority is derived from the host, and a socket path is
+        // not a valid HTTP/2 authority.
+        credentials: endpoint.host is InternetAddress
+            ? const ChannelCredentials.insecure(authority: 'localhost')
+            : const ChannelCredentials.insecure(),
       ),
     );
+  }
+
+  Future<String> _connectManagementClients() async {
+    final helloChannel = _openChannel();
+    final HelloResponse res;
+    try {
+      res = await _sayHelloWhenReady(HelloClient(helloChannel));
+    } finally {
+      unawaited(helloChannel.shutdown().catchError((_) {}));
+    }
+    loggy.info("desktop core management endpoint ready: ${res.message.isNotEmpty}");
+
+    bgClient = fgClient = CoreClient(_openChannel());
 
     // A stalled telemetry connection must not hold Start/Stop or terminal
     // confirmation behind its streams. This endpoint still belongs to the
     // same native process; only its HTTP/2 transport is independent.
-    _commandClient = CoreClient(
-      ClientChannel(
-        managementHost,
-        port: port,
-        options: const ChannelOptions(credentials: ChannelCredentials.insecure()),
-      ),
-    );
+    _commandClient = CoreClient(_openChannel());
 
     return "";
   }
+
+  void _handleHostExit(LinuxCoreHost host, int exitCode) {
+    if (!identical(host, _host)) return;
+    loggy.error("zeon-core exited with code $exitCode");
+    // The next setup starts a new process instead of reusing dead channels.
+    _endpoint = null;
+    _setupOperation = null;
+    _confirmedStoppedGeneration = _sessionGeneration;
+    _unexpectedExits.add(exitCode);
+  }
+
+  bool get _hostExited => _host != null && !_host!.isRunning;
+
+  @override
+  bool get canCreateTun => _host?.canCreateTun ?? true;
+
+  @override
+  Stream<int> watchUnexpectedCoreExits() => _unexpectedExits.stream;
 
   Future<int> _allocateLoopbackPort() async {
     final socket = await ServerSocket.bind(InternetAddress.loopbackIPv4, 0);
@@ -205,7 +248,7 @@ class CoreInterfaceDesktop extends CoreInterface with InfraLogger {
         status: const CoreStatus.stopped(message: "VPN disabled by startup validation artifact"),
       );
     }
-    if (!isInitialized() || _port == null) {
+    if (!isInitialized() || _endpoint == null) {
       return BackgroundSetupResult(
         generation: generation,
         status: const CoreStatus.stopped(message: "desktop core management endpoint is unavailable"),
@@ -241,6 +284,11 @@ class CoreInterfaceDesktop extends CoreInterface with InfraLogger {
   Future<bool> stop({int generation = 0}) async {
     if (generation > 0) await setSessionGeneration(generation);
     final stopGeneration = _sessionGeneration;
+    if (_hostExited) {
+      // TUN and routes belonged to the process and are gone with it.
+      _confirmedStoppedGeneration = stopGeneration;
+      return true;
+    }
     // A timed-out Stop RPC is not terminal proof. The idempotent native call
     // acknowledges only after the cancelled startup and its resources drain.
     final result = await _withLifecycleClient(
@@ -253,20 +301,13 @@ class CoreInterfaceDesktop extends CoreInterface with InfraLogger {
   }
 
   Future<T> _withLifecycleClient<T>(Future<T> Function(CoreClient) operation) async {
-    final port = _port;
     final factory = _lifecycleChannelFactory;
-    if (port == null && factory == null) return operation(backgroundCommandClient);
+    if (_endpoint == null && factory == null) return operation(backgroundCommandClient);
     // A pooled HTTP/2 connection may fail while native Stop is already draining
     // resources. Deliver/confirm lifecycle commands on their own connection to
     // the same process-owned daemon, without inheriting that connection's ACK
     // failure or terminating another session's telemetry/configuration calls.
-    final channel =
-        factory?.call() ??
-        ClientChannel(
-          managementHost,
-          port: port!,
-          options: const ChannelOptions(credentials: ChannelCredentials.insecure()),
-        );
+    final channel = factory?.call() ?? _openChannel();
     try {
       return await operation(CoreClient(channel));
     } finally {
@@ -287,7 +328,7 @@ class CoreInterfaceDesktop extends CoreInterface with InfraLogger {
     // A new generation/start invalidates it before resources can be created.
     // Requiring another network round trip here can discard the user's retry
     // despite the previous generation already being fully drained.
-    if (_confirmedStoppedGeneration == _sessionGeneration) return const CoreStatus.stopped();
+    if (_hostExited || _confirmedStoppedGeneration == _sessionGeneration) return const CoreStatus.stopped();
     try {
       // Desktop resource ownership stays in the native core. A local start
       // acknowledgement cannot describe an in-flight start or a later stop.
@@ -304,8 +345,8 @@ class CoreInterfaceDesktop extends CoreInterface with InfraLogger {
 
   @override
   Future<bool> isActiveFg() async {
-    final port = _port;
-    return port != null && await isPortOpen(managementHost, port);
+    final endpoint = _endpoint;
+    return endpoint != null && await isPortOpen(endpoint.host, endpoint.port);
   }
 
   @override
@@ -314,7 +355,7 @@ class CoreInterfaceDesktop extends CoreInterface with InfraLogger {
   @override
   Future<bool> isBgClientAvailable() => isActiveBg();
 
-  Future<bool> isPortOpen(String host, int port) async {
+  Future<bool> isPortOpen(Object host, int port) async {
     try {
       final socket = await Socket.connect(host, port, timeout: const Duration(milliseconds: 300));
       await socket.close();

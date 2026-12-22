@@ -1,5 +1,4 @@
 import 'package:dartx/dartx.dart';
-import 'package:file_picker/file_picker.dart';
 import 'package:fluentui_system_icons/fluentui_system_icons.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_hooks/flutter_hooks.dart';
@@ -13,7 +12,7 @@ import 'package:zeon/core/preferences/general_preferences.dart';
 import 'package:zeon/core/router/dialog/dialog_notifier.dart';
 import 'package:zeon/core/ui/ui_names.dart';
 import 'package:zeon/core/widget/keyboard_focus_outline.dart';
-import 'package:zeon/features/per_app_proxy/data/windows_installed_apps_service.dart';
+import 'package:zeon/features/per_app_proxy/data/desktop_installed_apps_service.dart';
 import 'package:zeon/features/per_app_proxy/model/app_package_info.dart';
 import 'package:zeon/features/per_app_proxy/model/per_app_proxy_mode.dart';
 import 'package:zeon/features/per_app_proxy/model/pkg_flag.dart';
@@ -48,7 +47,7 @@ class PerAppProxyPage extends HookConsumerWidget with PresLogger {
       )).map((e) => AppPackageInfo(packageName: e.packageName, name: e.name, icon: e.icon)).toSet();
     }
     if (PlatformUtils.isDesktop) {
-      final apps = await WindowsInstalledAppsService().getInstalledApps(hideSystem: hideSystem);
+      final apps = await DesktopInstalledAppsService.getInstalledApps(hideSystem: hideSystem);
       return apps.map((e) => AppPackageInfo(packageName: e.packageName, name: e.name, icon: e.icon)).toSet();
     }
     return {};
@@ -56,12 +55,8 @@ class PerAppProxyPage extends HookConsumerWidget with PresLogger {
 
   Future<void> _pickCustomDesktopExecutable(WidgetRef ref, AppProxyMode? mode) async {
     if (mode == null) return;
-    final result = await FilePicker.platform.pickFiles(
-      type: FileType.custom,
-      allowedExtensions: const <String>['exe'],
-    );
-    final path = result?.files.singleOrNull?.path;
-    if (path == null || path.trim().isEmpty) return;
+    final path = await DesktopInstalledAppsService.pickExecutable();
+    if (path == null) return;
     await ref.read(PerAppProxyProvider(mode).notifier).addAndSelectDesktopApp(path);
   }
 
@@ -97,17 +92,17 @@ class PerAppProxyPage extends HookConsumerWidget with PresLogger {
           final existingKeys = appsList.map((e) => e.packageName.toLowerCase()).toSet();
           final extraPaths = <String>{
             ...customDesktopApps,
-            ...selectedApps.requireValue.keys.where((k) => k.toLowerCase().endsWith('.exe')),
+            ...selectedApps.requireValue.keys.where(DesktopInstalledAppsService.isApplicationIdentifier),
           };
           for (final rawPath in extraPaths) {
-            final normalized = WindowsInstalledAppsService.normalizeExecutablePath(rawPath);
+            final normalized = DesktopInstalledAppsService.normalizeExecutablePath(rawPath);
             if (normalized == null) continue;
             if (existingKeys.add(normalized.toLowerCase())) {
               appsList.add(
                 AppPackageInfo(
                   packageName: normalized,
-                  name: WindowsInstalledAppsService.friendlyProgramName(normalized),
-                  icon: WindowsInstalledAppsService.extractExecutableIcon(normalized),
+                  name: DesktopInstalledAppsService.friendlyProgramName(normalized),
+                  icon: DesktopInstalledAppsService.extractExecutableIcon(normalized),
                 ),
               );
             }
@@ -331,7 +326,7 @@ class PerAppProxyPage extends HookConsumerWidget with PresLogger {
                         ActionChip(
                           side: BorderSide.none,
                           avatar: const Icon(Icons.add_rounded, size: 18),
-                          label: Text('${t.common.add} .exe'),
+                          label: Text(DesktopInstalledAppsService.addExecutableLabel(t.common.add)),
                           onPressed: () => _pickCustomDesktopExecutable(ref, mode),
                         ),
                       ],
@@ -423,7 +418,7 @@ class PerAppProxyPage extends HookConsumerWidget with PresLogger {
                                     name: package.name,
                                   ),
                                 )
-                              : package.packageName.toLowerCase().endsWith('.exe')
+                              : DesktopInstalledAppsService.isApplicationIdentifier(package.packageName)
                               ? _DesktopAppFallbackIcon(
                                   size: applicationIconLogicalSize,
                                   name: package.name,

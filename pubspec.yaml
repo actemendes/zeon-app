@@ -35,6 +35,8 @@ dependencies:
   drift_flutter: ^0.2.1
   shared_preferences: ^2.5.2
   flutter_secure_storage: ^9.2.4
+  # Linux replaces the blocking libsecret backend with its own implementation.
+  flutter_secure_storage_platform_interface: ^1.1.2
   cryptography: ^2.7.0
   # shared_preferences_android: ^2.4.8
   dio: ^5.4.1

@@ -5,7 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:installed_apps/app_info.dart';
 import 'package:installed_apps/installed_apps.dart';
 import 'package:riverpod_annotation/riverpod_annotation.dart';
-import 'package:zeon/features/per_app_proxy/data/windows_installed_apps_service.dart';
+import 'package:zeon/features/per_app_proxy/data/desktop_installed_apps_service.dart';
 import 'package:zeon/features/route_rules/notifier/rule_notifier.dart';
 import 'package:zeon/utils/utils.dart';
 
@@ -17,7 +17,7 @@ Future<List<AppInfo>> apps(Ref ref) async {
     return await InstalledApps.getInstalledApps(false, true);
   }
   if (PlatformUtils.isDesktop) {
-    return await WindowsInstalledAppsService().getInstalledApps(hideSystem: false);
+    return await DesktopInstalledAppsService.getInstalledApps(hideSystem: false);
   }
   return [];
 }
@@ -28,7 +28,7 @@ Future<List<AppInfo>> appsHideSystem(Ref ref) async {
     return await InstalledApps.getInstalledApps(true, true);
   }
   if (PlatformUtils.isDesktop) {
-    return await WindowsInstalledAppsService().getInstalledApps();
+    return await DesktopInstalledAppsService.getInstalledApps();
   }
   return [];
 }

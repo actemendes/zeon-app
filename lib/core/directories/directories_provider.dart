@@ -39,7 +39,8 @@ class AppDirectories extends _$AppDirectories with InfraLogger {
     } else {
       final baseDir = await getApplicationSupportDirectory();
       final workingDir = Platform.isAndroid ? await _getAndroidWorkingDirectory(baseDir) : baseDir;
-      final tempDir = await getTemporaryDirectory();
+      // /tmp is shared with other users, and temporary files include profiles.
+      final tempDir = PlatformUtils.isLinux ? await getApplicationCacheDirectory() : await getTemporaryDirectory();
       dirs = (baseDir: baseDir, workingDir: workingDir, tempDir: tempDir);
     }
 
@@ -51,6 +52,11 @@ class AppDirectories extends _$AppDirectories with InfraLogger {
     }
     if (!dirs.tempDir.existsSync()) {
       await dirs.tempDir.create(recursive: true);
+    }
+    if (PlatformUtils.isLinux) {
+      // Profiles contain credentials, and the default umask lets others read.
+      final result = await Process.run('chmod', ['700', dirs.baseDir.path, dirs.tempDir.path]);
+      if (result.exitCode != 0) loggy.warning('Could not restrict access to the data directories');
     }
 
     return dirs;

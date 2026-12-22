@@ -108,16 +108,12 @@ install(CODE "
 set(INSTALL_BUNDLE_DATA_DIR "${CMAKE_INSTALL_PREFIX}/data")
 set(INSTALL_BUNDLE_LIB_DIR "${CMAKE_INSTALL_PREFIX}/lib")
 
-install(FILES "../hiddify-core/bin/lib/hiddify-core.so" DESTINATION "${INSTALL_BUNDLE_LIB_DIR}"
+# The core runs as a separate process, see lib/zeoncore/core_interface/linux_core_host.dart.
+# It loads libcronet.so from its own directory.
+install(PROGRAMS "../hiddify-core/bin/linux/zeon-core" DESTINATION "${INSTALL_BUNDLE_LIB_DIR}"
   COMPONENT Runtime)
-
-install(
-  FILES "../hiddify-core/bin/HiddifyCli"
-  DESTINATION "${CMAKE_INSTALL_PREFIX}"
-  RENAME ZeonCli
-  PERMISSIONS OWNER_EXECUTE OWNER_WRITE OWNER_READ GROUP_EXECUTE GROUP_READ WORLD_EXECUTE WORLD_READ
-  COMPONENT Runtime
-)
+install(FILES "../hiddify-core/bin/linux/libcronet.so" DESTINATION "${INSTALL_BUNDLE_LIB_DIR}"
+  COMPONENT Runtime)
 
 install(TARGETS ${BINARY_NAME} RUNTIME DESTINATION "${CMAKE_INSTALL_PREFIX}"
   COMPONENT Runtime)

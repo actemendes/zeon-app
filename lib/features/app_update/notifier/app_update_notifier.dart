@@ -67,6 +67,7 @@ class AppUpdateNotifier extends _$AppUpdateNotifier with AppLogger {
             return state = AppUpdateState.error(err);
           },
           (remote) {
+            if (remote == null) return state = const AppUpdateState.notAvailable();
             try {
               if (!updateChannel.includePreReleases && remote.preRelease) {
                 loggy.info("stable channel ignores pre-release [${remote.releaseTag}]");

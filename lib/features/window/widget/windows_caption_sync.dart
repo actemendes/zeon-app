@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:window_manager/window_manager.dart';
 import 'package:zeon/core/theme/app_theme.dart';
 import 'package:zeon/core/theme/app_theme_mode.dart';
 import 'package:zeon/utils/platform_utils.dart';
@@ -46,6 +47,11 @@ class WindowsCaptionStyle {
 const _captionChannel = MethodChannel('zeon/window_caption');
 
 Future<void> applyWindowsCaptionStyle(WindowsCaptionStyle style) async {
+  if (PlatformUtils.isLinux) {
+    // GTK draws the title bar; it only needs the theme variant.
+    await windowManager.setBrightness(style.dark ? Brightness.dark : Brightness.light);
+    return;
+  }
   try {
     await _captionChannel.invokeMethod<void>('setCaptionAppearance', style.channelArguments);
   } on MissingPluginException {
@@ -80,7 +86,7 @@ class _WindowsCaptionSyncState extends State<WindowsCaptionSync> {
   }
 
   void _schedule(WindowsCaptionStyle next) {
-    if (!PlatformUtils.isWindows) return;
+    if (!PlatformUtils.isWindows && !PlatformUtils.isLinux) return;
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted && widget.style == next) unawaited(applyWindowsCaptionStyle(next));
     });

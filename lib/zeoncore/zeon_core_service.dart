@@ -20,6 +20,7 @@ import 'package:zeon/core/preferences/preferences_provider.dart';
 import 'package:zeon/features/connection/model/connection_failure.dart';
 import 'package:zeon/features/log/model/log_level.dart' as config_log_level;
 import 'package:zeon/features/per_app_proxy/data/desktop_routing_rule_compiler.dart';
+import 'package:zeon/features/per_app_proxy/data/linux_installed_apps_service.dart';
 import 'package:zeon/features/per_app_proxy/data/managed_application_routing.dart';
 import 'package:zeon/features/per_app_proxy/data/selected_data_provider.dart';
 import 'package:zeon/features/per_app_proxy/model/per_app_proxy_mode.dart';
@@ -199,8 +200,12 @@ class ZeonCoreService with InfraLogger {
         loggy.warning("Android VPN snapshot bridge failed", error, stackTrace);
       },
     );
+    _coreExitSubscription = core.watchUnexpectedCoreExits().listen(
+      (exitCode) => unawaited(_recoverFromCoreExit(exitCode)),
+    );
     ref.onDispose(() {
       unawaited(_platformSnapshotSubscription.cancel());
+      unawaited(_coreExitSubscription.cancel());
       unawaited(_authoritativeSnapshotController.close());
     });
   }
@@ -236,6 +241,7 @@ class ZeonCoreService with InfraLogger {
   final CoreInterface core;
   final bool _isAndroid;
   final bool _isWindows;
+  bool get _isLinux => PlatformUtils.isLinux && !_isAndroid && !_isWindows;
 
   CoreStatus currentState = const CoreStatus.stopped();
   final statusController = BehaviorSubject<CoreStatus>();
@@ -257,6 +263,8 @@ class ZeonCoreService with InfraLogger {
   );
   final SerialLifecycleQueue _lifecycleQueue = SerialLifecycleQueue();
   late final StreamSubscription<VpnSessionSnapshot> _platformSnapshotSubscription;
+  late final StreamSubscription<int> _coreExitSubscription;
+  final List<DateTime> _coreExits = [];
   Future<void> _platformSnapshotTail = Future<void>.value();
   VpnSessionSnapshot? _latestPlatformSnapshot;
   final BehaviorSubject<VpnSessionSnapshot> _authoritativeSnapshotController = BehaviorSubject<VpnSessionSnapshot>();
@@ -910,6 +918,32 @@ class ZeonCoreService with InfraLogger {
     }
   }
 
+  /// The core process died on its own. Its tunnel is gone, so report the
+  /// session as stopped and start a new idle core for the next connection.
+  Future<void> _recoverFromCoreExit(int exitCode) async {
+    final hadSession = currentState is! CoreStopped;
+    // Supersede operations that still wait for the dead process.
+    _sessionGeneration.next();
+    _connectedGeneration = 0;
+    _clearRuntimeOutboundSnapshot("core process exited");
+    _transitionLifecycle(_CoreLifecycleState.stopped, reason: "core process exited");
+    statusController.add(
+      currentState = hadSession
+          ? CoreStatus.stopped(alert: CoreAlert.startFailed, message: "zeon-core exited with code $exitCode")
+          : const CoreStatus.stopped(),
+    );
+    final now = DateTime.now();
+    _coreExits
+      ..removeWhere((time) => now.difference(time) > const Duration(minutes: 1))
+      ..add(now);
+    // A core that keeps dying is started again only by the next user action.
+    if (_coreExits.length > 3) {
+      loggy.error("zeon-core exited ${_coreExits.length} times within a minute; automatic restart is suspended");
+      return;
+    }
+    await init();
+  }
+
   void recordAppResume() {
     _appResumeSequence++;
     _foregroundLifecycleEpoch++;
@@ -1523,8 +1557,11 @@ class ZeonCoreService with InfraLogger {
     final runtime = await _readRuntimeNetworkInfo();
     var runtimeInterfaceMtu = runtime.$2;
     final mtuMode = (map["network-mtu-mode"] ?? '').toString().trim().toLowerCase();
-    if (_isWindows && map["enable-tun"] == true && mtuMode == 'dynamic' && runtimeInterfaceMtu == 0) {
-      // Windows has no Android-style runtime interface probe. Honour the
+    if ((_isWindows || _isLinux) &&
+        map["enable-tun"] == true &&
+        mtuMode == 'dynamic' &&
+        runtimeInterfaceMtu == 0) {
+      // Desktop has no Android-style runtime interface probe. Honour the
       // approved TUN baseline instead of silently falling back to 1400 for an
       // "unknown" transport. Saved manual/fixed preferences remain untouched.
       runtimeInterfaceMtu = 1500;
@@ -1625,7 +1662,9 @@ class ZeonCoreService with InfraLogger {
     } on Object {
       // SharedPreferences may not be overridden in isolated payload unit tests.
     }
-    return const DesktopRoutingRuleCompiler().compileOverlay(
+    return DesktopRoutingRuleCompiler(
+      linuxProcessFinder: _isLinux ? LinuxInstalledAppsService().processesFor : null,
+    ).compileOverlay(
       isDesktop: _isWindows || (!_isAndroid && PlatformUtils.isDesktop),
       perAppProxyMode: perAppMode,
       includeApps: includeApps,
@@ -1682,7 +1721,22 @@ class ZeonCoreService with InfraLogger {
     if (rule.ruleSets.isNotEmpty) map["rule_sets"] = rule.ruleSets;
     if (rule.packageNames.isNotEmpty) map["package_names"] = rule.packageNames;
     if (rule.processNames.isNotEmpty) map["process_names"] = rule.processNames;
-    if (rule.processPaths.isNotEmpty) map["process_paths"] = rule.processPaths;
+    if (rule.processPaths.isNotEmpty) {
+      if (_isLinux) {
+        // Resolve launchers to processes. The core ANDs paths with names, so
+        // names of sandboxed programs are used only when there are no paths.
+        final processes = rule.processPaths.map(LinuxInstalledAppsService().processesFor).toList();
+        final paths = {for (final entry in processes) ...entry.paths};
+        final names = {...rule.processNames, for (final entry in processes) ...entry.names};
+        if (paths.isNotEmpty) {
+          map["process_paths"] = paths.toList();
+        } else if (names.isNotEmpty) {
+          map["process_names"] = names.toList();
+        }
+      } else {
+        map["process_paths"] = rule.processPaths;
+      }
+    }
     if (rule.network.value != route_rule.Network.all.value) map["network"] = rule.network.value;
     if (rule.portRanges.isNotEmpty) map["port_ranges"] = rule.portRanges;
     if (rule.sourcePortRanges.isNotEmpty) map["source_port_ranges"] = rule.sourcePortRanges;
@@ -1746,8 +1800,8 @@ class ZeonCoreService with InfraLogger {
           return right(unit);
         }
 
-        if (_isMissingWindowsTunPrivilege()) {
-          loggy.warning("VPN mode on Windows requires administrator privileges");
+        if (_isMissingTunPrivilege()) {
+          loggy.warning("the core process has no privileges to create TUN");
           return left(const ConnectionFailure.missingPrivilege());
         }
 
@@ -2050,7 +2104,7 @@ class ZeonCoreService with InfraLogger {
             vpnDiagnosticEvent("terminal_failure", generation, details: "phase=core_start error=grpc_${e.code}"),
           );
           await _cleanupFailedStartup(generation, "grpc error on start");
-          if (_isMissingWindowsTunPrivilege()) {
+          if (_isMissingTunPrivilege()) {
             return left(const ConnectionFailure.missingPrivilege());
           }
           return left(
@@ -2152,10 +2206,12 @@ class ZeonCoreService with InfraLogger {
     });
   }
 
-  bool _isMissingWindowsTunPrivilege() {
-    if (!PlatformUtils.isWindows || ref.read(ConfigOptions.serviceMode) != ServiceMode.tun) {
+  bool _isMissingTunPrivilege() {
+    if (!(PlatformUtils.isWindows || PlatformUtils.isLinux) ||
+        ref.read(ConfigOptions.serviceMode) != ServiceMode.tun) {
       return false;
     }
+    if (PlatformUtils.isLinux) return !core.canCreateTun;
     try {
       return isWindowsProcessElevated() == false;
     } catch (e, st) {

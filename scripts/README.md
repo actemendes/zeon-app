@@ -7,6 +7,23 @@ PowerShell; для iOS и macOS — терминал на Mac.
 инструментом, а не источником критериев PASS; runtime-проверки выполняются отдельным
 заданием. Новое evidence и вспомогательные бинарники размещать в `Temp` вне репозитория.
 
+## Ubuntu
+
+`build_linux_deb.sh` собирает `.deb` и запускается внутри Linux на самой старой
+поддерживаемой системе (Ubuntu 22.04): интерфейс требует glibc не старше сборочной.
+Нужны Go и Flutter версий из `go.mod` и `pubspec.yaml` и пакеты:
+
+```bash
+sudo apt-get install -y build-essential clang cmake ninja-build pkg-config patchelf imagemagick \
+  libgtk-3-dev liblzma-dev libsecret-1-dev libayatana-appindicator3-dev libcurl4-openssl-dev libsqlite3-dev
+./scripts/build_linux_deb.sh
+```
+
+Результат: `out/installers/linux/`. Из рабочей копии без `.git` передайте `--revision <sha>`.
+Ядро `zeon-core` собирается без cgo из `hiddify-core/platform/linux`; права
+`cap_net_admin,cap_net_raw,cap_net_bind_service` ему назначает `postinst` пакета.
+Запуск распакованной сборки без пакета возможен, но режим VPN в ней недоступен.
+
 ## Два входа во все сборки
 
 - `build.ps1` — Windows и Android.

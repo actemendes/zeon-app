@@ -1242,6 +1242,7 @@
       "serviceNotRunning": "Servis çalışmıyor",
       "missingPrivilege": "Eksik yetki",
       "missingPrivilegeMsg": "VPN modu yönetici yetkisi gerektirir. Lütfen uygulamayı yönetici olarak yeniden başlatın veya servis modunu değiştirin.",
+      "missingPrivilegeLinuxMsg": "ZEON çekirdeğinin VPN arayüzü oluşturma izni yok. zeon paketini yeniden yükleyin veya başka bir servis modu seçin.",
       "invalidConfigOptions": "Geçersiz yapılandırma seçenekleri",
       "invalidConfig": "Geçersiz yapılandırma"
     },

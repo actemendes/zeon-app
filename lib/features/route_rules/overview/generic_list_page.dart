@@ -1,13 +1,12 @@
 import 'dart:typed_data';
 
-import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:gap/gap.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:zeon/core/localization/translations.dart';
 import 'package:zeon/core/router/dialog/dialog_notifier.dart';
 import 'package:zeon/core/ui/ui_names.dart';
-import 'package:zeon/features/per_app_proxy/data/windows_installed_apps_service.dart';
+import 'package:zeon/features/per_app_proxy/data/desktop_installed_apps_service.dart';
 import 'package:zeon/features/route_rules/notifier/generic_list_notifier.dart';
 import 'package:zeon/features/route_rules/notifier/rule_notifier.dart';
 import 'package:zeon/features/route_rules/overview/android_apps_page.dart';
@@ -41,13 +40,9 @@ class GenericListPage extends HookConsumerWidget {
     }
 
     Future<void> pickExecutableFile() async {
-      final result = await FilePicker.platform.pickFiles(
-        type: FileType.custom,
-        allowedExtensions: const <String>['exe'],
-      );
-      final rawPath = result?.files.singleOrNull?.path;
-      if (rawPath == null || rawPath.trim().isEmpty) return;
-      final normalized = WindowsInstalledAppsService.normalizeExecutablePath(rawPath) ?? rawPath.trim();
+      final rawPath = await DesktopInstalledAppsService.pickExecutable();
+      if (rawPath == null) return;
+      final normalized = DesktopInstalledAppsService.normalizeExecutablePath(rawPath) ?? rawPath.trim();
       final valueToAdd = ruleEnum == RuleEnum.processName
           ? normalized.split(RegExp(r'[\\/]')).last
           : normalized;
@@ -105,7 +100,7 @@ class GenericListPage extends HookConsumerWidget {
                       ActionChip(
                         side: BorderSide.none,
                         avatar: const Icon(Icons.folder_open_rounded, size: 18),
-                        label: Text('${t.common.add} .exe'),
+                        label: Text(DesktopInstalledAppsService.addExecutableLabel(t.common.add)),
                         onPressed: pickExecutableFile,
                       ),
                     ],
@@ -194,9 +189,11 @@ class GenericListTile extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final cs = Theme.of(context).colorScheme;
     final text = '$value';
-    final isExePath = PlatformUtils.isDesktop && text.toLowerCase().endsWith('.exe') && text.contains(RegExp(r'[\\/]'));
-    final Uint8List? exeIcon = isExePath ? WindowsInstalledAppsService.extractExecutableIcon(text) : null;
-    final String? friendlyTitle = isExePath ? WindowsInstalledAppsService.friendlyProgramName(text) : null;
+    final isExePath = PlatformUtils.isDesktop &&
+        DesktopInstalledAppsService.isApplicationIdentifier(text) &&
+        text.contains(RegExp(r'[\\/]'));
+    final Uint8List? exeIcon = isExePath ? DesktopInstalledAppsService.extractExecutableIcon(text) : null;
+    final String? friendlyTitle = isExePath ? DesktopInstalledAppsService.friendlyProgramName(text) : null;
 
     return SettingsTile(
       onTap: onUpdate,

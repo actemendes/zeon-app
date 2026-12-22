@@ -192,6 +192,8 @@ class SystemTrayNotifier extends _$SystemTrayNotifier with TrayListener, AppLogg
     if (PlatformUtils.isWindows) {
       return status.isConnected ? images.trayIconConnectedIco : 'assets/images/source/zeon.ico';
     }
+    // The Ubuntu panel stays dark in the light theme.
+    if (PlatformUtils.isLinux && status is Disconnected) return images.trayIconDarkPng.path;
     switch (status) {
       case Connected():
         return images.trayIconConnectedPng.path;

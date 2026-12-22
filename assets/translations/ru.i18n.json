@@ -1253,6 +1253,7 @@
       "serviceNotRunning": "Служба не запущена",
       "missingPrivilege": "Отсутствуют права",
       "missingPrivilegeMsg": "Запустите программу от имени администратора, чтобы использовать режим VPN.",
+      "missingPrivilegeLinuxMsg": "У ядра ZEON нет прав на создание VPN-интерфейса. Переустановите пакет zeon или выберите другой режим работы.",
       "invalidConfigOptions": "Неверные параметры конфигурации",
       "invalidConfig": "Неверная конфигурация"
     },

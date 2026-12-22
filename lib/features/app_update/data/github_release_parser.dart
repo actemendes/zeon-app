@@ -7,6 +7,7 @@ abstract class GithubReleaseParser {
   static const _androidExpectedAsset = "zeon-android-universal.apk";
   static const _windowsExpectedAsset = "zeon-windows-setup-x64.exe";
   static const _macExpectedAsset = "zeon-macos.dmg";
+  static final _linuxDebPattern = RegExp(r'\.deb$', caseSensitive: false);
 
   static final _androidAssetPattern = RegExp(r'(?:zeon[-_.]?)?android.*\.apk$', caseSensitive: false);
   static final _windowsExePattern = RegExp(
@@ -64,6 +65,7 @@ abstract class GithubReleaseParser {
       _ReleaseAssetPlatform.android => _pickAndroidAsset(assets),
       _ReleaseAssetPlatform.windows => _pickWindowsAsset(assets),
       _ReleaseAssetPlatform.macos => _pickMacAsset(assets),
+      _ReleaseAssetPlatform.linux => _pickLinuxAsset(assets),
       _ReleaseAssetPlatform.other => null,
     };
     return platformAsset?.downloadUrl ?? fallbackUrl;
@@ -77,6 +79,7 @@ abstract class GithubReleaseParser {
       TargetPlatform.android => _ReleaseAssetPlatform.android,
       TargetPlatform.windows => _ReleaseAssetPlatform.windows,
       TargetPlatform.macOS => _ReleaseAssetPlatform.macos,
+      TargetPlatform.linux => _ReleaseAssetPlatform.linux,
       _ => _ReleaseAssetPlatform.other,
     };
   }
@@ -111,6 +114,16 @@ abstract class GithubReleaseParser {
     (asset) => asset.normalizedName.endsWith(".zip"),
   ]);
 
+  static _GithubReleaseAsset? _pickLinuxAsset(List<_GithubReleaseAsset> assets) =>
+      _pickFirstMatch(assets, [(asset) => _linuxDebPattern.hasMatch(asset.name)]);
+
+  /// The catalog also lists releases that were published for other platforms.
+  static bool hasLinuxAsset(Map<String, dynamic> json) {
+    final assets = json["assets"];
+    return assets is List &&
+        _pickLinuxAsset(assets.map(_GithubReleaseAsset.tryParse).whereType<_GithubReleaseAsset>().toList()) != null;
+  }
+
   static _GithubReleaseAsset? _pickFirstMatch(
     List<_GithubReleaseAsset> assets,
     List<bool Function(_GithubReleaseAsset)> checks,
@@ -125,7 +138,7 @@ abstract class GithubReleaseParser {
   }
 }
 
-enum _ReleaseAssetPlatform { android, windows, macos, other }
+enum _ReleaseAssetPlatform { android, windows, macos, linux, other }
 
 class _GithubReleaseAsset {
   const _GithubReleaseAsset({required this.name, required this.downloadUrl});

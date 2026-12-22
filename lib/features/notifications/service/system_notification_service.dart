@@ -53,14 +53,18 @@ class SystemNotificationServiceImpl with InfraLogger implements SystemNotificati
       final initialized = initializer != null
           ? await initializer()
           : await _plugin.initialize(
-              settings: const InitializationSettings(
-                android: AndroidInitializationSettings('ic_stat_logo'),
-                iOS: DarwinInitializationSettings(),
-                macOS: DarwinInitializationSettings(),
-                windows: WindowsInitializationSettings(
+              settings: InitializationSettings(
+                android: const AndroidInitializationSettings('ic_stat_logo'),
+                iOS: const DarwinInitializationSettings(),
+                macOS: const DarwinInitializationSettings(),
+                windows: const WindowsInitializationSettings(
                   appName: 'ZEON',
                   appUserModelId: windowsAppUserModelId,
                   guid: windowsActivatorGuid,
+                ),
+                linux: LinuxInitializationSettings(
+                  defaultActionName: 'ZEON',
+                  defaultIcon: AssetsLinuxIcon('assets/images/source/ic_launcher_border.png'),
                 ),
               ),
               onDidReceiveNotificationResponse: _handleNotificationResponse,
@@ -74,7 +78,8 @@ class SystemNotificationServiceImpl with InfraLogger implements SystemNotificati
       await _createAndroidChannels();
       _systemNotificationsAvailable = true;
 
-      final details = await _plugin.getNotificationAppLaunchDetails();
+      // The Linux plugin does not implement launch details and throws.
+      final details = PlatformUtils.isLinux ? null : await _plugin.getNotificationAppLaunchDetails();
       final response = details?.notificationResponse;
       if (details?.didNotificationLaunchApp == true && response != null) {
         scheduleMicrotask(() => _handleNotificationResponse(response));
@@ -254,6 +259,13 @@ NotificationDetails notificationDetailsFor(NotificationEntity notification, {req
           ? WindowsNotificationDuration.short
           : WindowsNotificationDuration.long,
       timestamp: notification.publishedAt.toLocal(),
+    ),
+    linux: LinuxNotificationDetails(
+      urgency: switch (notification.priority) {
+        NotificationPriority.low => LinuxNotificationUrgency.low,
+        NotificationPriority.normal => LinuxNotificationUrgency.normal,
+        NotificationPriority.high || NotificationPriority.critical => LinuxNotificationUrgency.critical,
+      },
     ),
   );
 }

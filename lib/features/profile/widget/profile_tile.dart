@@ -138,7 +138,7 @@ class ProfileTile extends HookConsumerWidget {
                                           maxLines: 2,
                                           overflow: TextOverflow.ellipsis,
                                           style: theme.textTheme.titleMedium?.copyWith(
-                                            fontFamily: PlatformUtils.isWindows ? FontFamily.emoji : null,
+                                            fontFamily: PlatformUtils.isWindows || PlatformUtils.isLinux ? FontFamily.emoji : null,
                                           ),
                                           semanticsLabel: t.pages.profiles.activeProfileName(name: displayProfileName),
                                         ),
@@ -154,7 +154,7 @@ class ProfileTile extends HookConsumerWidget {
                                 maxLines: 2,
                                 overflow: TextOverflow.ellipsis,
                                 style: theme.textTheme.titleMedium?.copyWith(
-                                  fontFamily: PlatformUtils.isWindows ? FontFamily.emoji : null,
+                                  fontFamily: PlatformUtils.isWindows || PlatformUtils.isLinux ? FontFamily.emoji : null,
                                 ),
                                 semanticsLabel: profile.active
                                     ? t.pages.profiles.activeProfileName(name: displayProfileName)

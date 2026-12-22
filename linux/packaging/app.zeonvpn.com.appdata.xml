@@ -71,6 +71,11 @@
   </provides>
 
   <releases>
+    <release version="1.7.0" date="2026-12-22">
+      <description>
+        <p>First Ubuntu package with system proxy, local proxy and TUN modes.</p>
+      </description>
+    </release>
     <release version="1.0.0" date="2025-10-25">
       <description>
         <p>Initial Linux release of ZEON with multi-protocol support and modern UI.</p>

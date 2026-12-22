@@ -62,7 +62,7 @@ class WindowNotifier extends _$WindowNotifier with AppLogger {
       WindowOptions(size: size, center: !isWindowVisible, minimumSize: minimumWindowSize),
     );
     _writeWindowStartupMarker("dart_window_ready_to_show");
-    if (PlatformUtils.isWindows) {
+    if (PlatformUtils.isWindows || PlatformUtils.isLinux) {
       await applyWindowsCaptionStyle(
         WindowsCaptionStyle.fromMode(
           ref.read(themePreferencesProvider),

@@ -2,6 +2,7 @@ import 'package:freezed_annotation/freezed_annotation.dart';
 import 'package:zeon/core/localization/translations.dart';
 import 'package:zeon/core/model/failures.dart';
 import 'package:zeon/features/settings/model/config_option_failure.dart';
+import 'package:zeon/utils/platform_utils.dart';
 
 part 'connection_failure.freezed.dart';
 
@@ -64,7 +65,12 @@ sealed class ConnectionFailure with _$ConnectionFailure, Failure {
         type: t.errors.connectivity.missingNotificationPermission,
         message: message,
       ),
-      MissingPrivilege() => (type: t.errors.singbox.missingPrivilege, message: t.errors.singbox.missingPrivilegeMsg),
+      MissingPrivilege() => (
+        type: t.errors.singbox.missingPrivilege,
+        message: PlatformUtils.isLinux
+            ? t.errors.singbox.missingPrivilegeLinuxMsg
+            : t.errors.singbox.missingPrivilegeMsg,
+      ),
       InvalidConfigOption(:final message, :final configOptionFailure) =>
         configOptionFailure?.present(t) ?? (type: t.errors.singbox.invalidConfigOptions, message: message),
       InvalidConfig(:final message) => (type: t.errors.singbox.invalidConfig, message: message),

@@ -1243,6 +1243,7 @@
       "serviceNotRunning": "Le service n'est pas en cours d'exécution",
       "missingPrivilege": "Autorisation manquante",
       "missingPrivilegeMsg": "Le mode VPN nécessite des droits d'administrateur. Veuillez relancer l'application en tant qu'administrateur ou changer le mode de service.",
+      "missingPrivilegeLinuxMsg": "Le cœur de ZEON n'a pas le droit de créer une interface VPN. Réinstallez le paquet zeon ou choisissez un autre mode de service.",
       "invalidConfigOptions": "Options de configuration invalides",
       "invalidConfig": "Configuration invalide"
     },

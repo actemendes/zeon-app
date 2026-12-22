@@ -47,7 +47,7 @@ class _BootstrapSplashScreenState extends State<BootstrapSplashScreen> with Tick
     super.initState();
     // Windows core setup enters a synchronous FFI call after the first frame.
     // Keep the logo visible even if that call blocks the reveal timer.
-    if (PlatformUtils.isWindows) _logoRevealController.value = 1;
+    if (PlatformUtils.isWindows || PlatformUtils.isLinux) _logoRevealController.value = 1;
   }
 
   void _scheduleLogoReveal() {

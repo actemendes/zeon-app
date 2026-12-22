@@ -1241,6 +1241,7 @@
       "serviceNotRunning": "服务未运行",
       "missingPrivilege": "缺少权限",
       "missingPrivilegeMsg": "VPN 模式需要管理员权限。请以管理员身份重新启动应用，或更改服务模式。",
+      "missingPrivilegeLinuxMsg": "ZEON 核心无权创建 VPN 接口。请重新安装 zeon 软件包，或选择其他服务模式。",
       "invalidConfigOptions": "配置选项无效",
       "invalidConfig": "配置无效"
     },

@@ -14,7 +14,18 @@ struct _MyApplication
 };
 
 G_DEFINE_TYPE(MyApplication, my_application, GTK_TYPE_APPLICATION)
-#define ICON_PATH "./zeon.png"
+
+// The working directory of a desktop launch is unrelated to the bundle.
+static void set_window_icon(GtkWindow *window)
+{
+  g_autofree gchar *executable = g_file_read_link("/proc/self/exe", nullptr);
+  if (executable == nullptr)
+    return;
+  g_autofree gchar *directory = g_path_get_dirname(executable);
+  g_autofree gchar *icon = g_build_filename(directory, "data", "flutter_assets", "assets", "images", "source",
+                                            "ic_launcher_border.png", nullptr);
+  gtk_window_set_icon_from_file(window, icon, nullptr);
+}
 
 // Implements GApplication::activate.
 static void my_application_activate(GApplication *application)
@@ -30,7 +41,7 @@ static void my_application_activate(GApplication *application)
 
   GtkWindow *window =
       GTK_WINDOW(gtk_application_window_new(GTK_APPLICATION(application)));
-  gtk_window_set_icon_from_file(window, ICON_PATH, NULL);
+  set_window_icon(window);
 
   // Use a header bar when running in GNOME as this is the common style used
   // by applications and is the setup most users will be using (e.g. Ubuntu

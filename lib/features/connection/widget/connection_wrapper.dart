@@ -76,7 +76,7 @@ class _ConnectionWrapperState extends ConsumerState<ConnectionWrapper> with AppL
           );
         }
       }
-      if (PlatformUtils.isWindows) {
+      if (PlatformUtils.isWindows || PlatformUtils.isLinux) {
         unawaited(ref.read(mobileBootstrapImportServiceProvider).retryWindowsAfterUiIfNeeded());
         return;
       }

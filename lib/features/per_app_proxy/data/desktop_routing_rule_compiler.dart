@@ -1,12 +1,14 @@
 import 'dart:io';
 
 import 'package:flutter/foundation.dart';
+import 'package:zeon/features/per_app_proxy/data/linux_installed_apps_service.dart';
 import 'package:zeon/features/per_app_proxy/data/windows_installed_apps_service.dart';
 import 'package:zeon/features/per_app_proxy/model/per_app_proxy_mode.dart';
 import 'package:zeon/features/site_routing/model/site_routing_mode.dart';
 import 'package:zeon/utils/validators.dart';
 
 typedef CompanionExecutableFinder = List<String> Function(String executablePath);
+typedef LinuxProcessFinder = LinuxAppProcesses Function(String identifier);
 
 @immutable
 class CompiledRoutingOverlay {
@@ -22,9 +24,14 @@ class CompiledRoutingOverlay {
 class DesktopRoutingRuleCompiler {
   const DesktopRoutingRuleCompiler({
     CompanionExecutableFinder? companionFinder,
-  }) : _companionFinder = companionFinder ?? defaultCompanionExecutableFinder;
+    LinuxProcessFinder? linuxProcessFinder,
+  }) : _companionFinder = companionFinder ?? defaultCompanionExecutableFinder,
+       _linuxProcessFinder = linuxProcessFinder;
 
   final CompanionExecutableFinder _companionFinder;
+
+  /// Set on Linux, where paths are case-sensitive and use forward slashes.
+  final LinuxProcessFinder? _linuxProcessFinder;
 
   static const int outboundProxy = 0;
   static const int outboundDirect = 1;
@@ -110,6 +117,11 @@ class DesktopRoutingRuleCompiler {
     required int outbound,
     required String ruleNamePrefix,
   }) {
+    final linuxProcessFinder = _linuxProcessFinder;
+    if (linuxProcessFinder != null) {
+      return _compileLinuxAppRules(appIdentifiers, outbound, ruleNamePrefix, linuxProcessFinder);
+    }
+
     final processPaths = <String>[];
     final processPathsLower = <String>{};
     final processNames = <String>[];
@@ -160,6 +172,37 @@ class DesktopRoutingRuleCompiler {
       }
     }
 
+    return _processRules(processPaths, processNames, outbound, ruleNamePrefix);
+  }
+
+  static List<Map<String, dynamic>> _compileLinuxAppRules(
+    Iterable<String> identifiers,
+    int outbound,
+    String ruleNamePrefix,
+    LinuxProcessFinder finder,
+  ) {
+    final paths = <String>{};
+    final names = <String>{};
+    for (final raw in identifiers) {
+      final identifier = raw.trim();
+      if (identifier.isEmpty) continue;
+      if (!LinuxInstalledAppsService.isIdentifier(identifier)) {
+        names.add(identifier);
+        continue;
+      }
+      final processes = finder(identifier);
+      paths.addAll(processes.paths);
+      names.addAll(processes.names);
+    }
+    return _processRules(paths.toList(), names.toList(), outbound, ruleNamePrefix);
+  }
+
+  static List<Map<String, dynamic>> _processRules(
+    List<String> processPaths,
+    List<String> processNames,
+    int outbound,
+    String ruleNamePrefix,
+  ) {
     return <Map<String, dynamic>>[
       if (processPaths.isNotEmpty)
         <String, dynamic>{

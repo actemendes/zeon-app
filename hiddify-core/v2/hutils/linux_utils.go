@@ -26,12 +26,13 @@ func TunAllowed() bool {
 	hdr.Version = unix.LINUX_CAPABILITY_VERSION_3
 	hdr.Pid = 0 // 0 means current process
 
-	var data unix.CapUserData
-	if err := unix.Capget(&hdr, &data); err != nil {
+	// Version 3 writes two structures: 64 capability bits.
+	var data [2]unix.CapUserData
+	if err := unix.Capget(&hdr, &data[0]); err != nil {
 		fmt.Print(err)
 		return false //, fmt.Errorf("failed to get capabilities: %v", err)
 	}
-	return (data.Effective & (1 << unix.CAP_NET_ADMIN)) != 0
+	return (data[0].Effective & (1 << unix.CAP_NET_ADMIN)) != 0
 }
 
 func ExecuteCmd(executablePath string, background bool, args ...string) (string, error) {

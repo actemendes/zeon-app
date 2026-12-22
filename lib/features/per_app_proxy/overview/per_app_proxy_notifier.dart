@@ -14,6 +14,7 @@ import 'package:zeon/core/preferences/general_preferences.dart';
 import 'package:zeon/core/router/dialog/dialog_notifier.dart';
 import 'package:zeon/features/per_app_proxy/data/auto_selection_repository.dart';
 import 'package:zeon/features/per_app_proxy/data/auto_selection_repository_provider.dart';
+import 'package:zeon/features/per_app_proxy/data/desktop_installed_apps_service.dart';
 import 'package:zeon/features/per_app_proxy/data/managed_application_routing.dart';
 import 'package:zeon/features/per_app_proxy/data/selected_data_provider.dart';
 import 'package:zeon/features/per_app_proxy/model/per_app_proxy_backup.dart';
@@ -118,8 +119,8 @@ class PerAppProxy extends _$PerAppProxy with AppLogger {
   }
 
   Future<void> addAndSelectDesktopApp(String rawExePath) async {
-    final cleaned = rawExePath.trim().replaceAll('/', r'\');
-    if (cleaned.isEmpty || !cleaned.toLowerCase().endsWith('.exe')) return;
+    final cleaned = DesktopInstalledAppsService.normalizeExecutablePath(rawExePath);
+    if (cleaned == null) return;
     final currentCustom = ref.read(Preferences.desktopCustomApps);
     if (!currentCustom.any((item) => item.toLowerCase() == cleaned.toLowerCase())) {
       await ref.read(Preferences.desktopCustomApps.notifier).update(<String>[...currentCustom, cleaned]);

@@ -330,12 +330,8 @@ linux-arm64-musl-release: linux-release
 
 
 linux-deb-release:
-	fastforge package \
-	--platform linux \
-	--targets deb \
-	--skip-clean \
-	--build-target=$(TARGET) \
-	--build-dart-define=sentry_dsn=$(SENTRY_DSN)
+	./scripts/build_linux_deb.sh
+
 
 
 # ==============================================================================

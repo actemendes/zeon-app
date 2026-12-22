@@ -1,0 +1,14 @@
+// The ZEON core runs as the desktop user and points systemd-resolved at its
+// tunnel, otherwise DNS leaves through the physical link. The user of the
+// active local session may already change DNS through NetworkManager.
+polkit.addRule(function (action, subject) {
+  var allowed = [
+    "org.freedesktop.resolve1.set-dns-servers",
+    "org.freedesktop.resolve1.set-domains",
+    "org.freedesktop.resolve1.set-default-route",
+    "org.freedesktop.resolve1.revert",
+  ];
+  if (allowed.indexOf(action.id) >= 0 && subject.local && subject.active) {
+    return polkit.Result.YES;
+  }
+});

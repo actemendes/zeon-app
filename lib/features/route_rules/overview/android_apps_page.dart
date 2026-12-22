@@ -7,7 +7,7 @@ import 'package:installed_apps/app_info.dart';
 import 'package:zeon/core/localization/translations.dart';
 import 'package:zeon/core/ui/ui_names.dart';
 import 'package:zeon/core/widget/keyboard_focus_outline.dart';
-import 'package:zeon/features/per_app_proxy/data/windows_installed_apps_service.dart';
+import 'package:zeon/features/per_app_proxy/data/desktop_installed_apps_service.dart';
 import 'package:zeon/features/route_rules/notifier/android_apps_notifier.dart';
 
 class AndroidAppsPage extends HookConsumerWidget {
@@ -126,11 +126,11 @@ class AndroidAppsPage extends HookConsumerWidget {
                   : _AppPickerFallbackIcon(name: item.name, size: _iconSize);
             } else if (item is String) {
               packageName = item;
-              titleText = packageName.toLowerCase().endsWith('.exe')
-                  ? WindowsInstalledAppsService.friendlyProgramName(packageName)
+              titleText = DesktopInstalledAppsService.isApplicationIdentifier(packageName)
+                  ? DesktopInstalledAppsService.friendlyProgramName(packageName)
                   : t.pages.settings.routing.routeRule.androidApps.uninstalled;
-              final extracted = packageName.toLowerCase().endsWith('.exe')
-                  ? WindowsInstalledAppsService.extractExecutableIcon(packageName)
+              final extracted = DesktopInstalledAppsService.isApplicationIdentifier(packageName)
+                  ? DesktopInstalledAppsService.extractExecutableIcon(packageName)
                   : null;
               leadingWidget = extracted != null
                   ? ClipRRect(

@@ -119,6 +119,12 @@ class CoreInterface {
     return true;
   }
 
+  /// Whether the native owner has the privileges required to create TUN.
+  bool get canCreateTun => true;
+
+  /// Exit codes of a native core process that died without being asked to.
+  Stream<int> watchUnexpectedCoreExits() => const Stream<int>.empty();
+
   bool isInitialized() {
     try {
       // ignore: unnecessary_statements

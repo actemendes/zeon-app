@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -55,5 +57,5 @@ void main() {
     expect(calls.last['foreground'], graphite.colorScheme.onSurface.toARGB32());
     expect(calls.last['dark'], isTrue);
     expect(calls.length, 2);
-  });
+  }, skip: !Platform.isWindows);
 }

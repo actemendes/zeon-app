@@ -97,7 +97,9 @@ class NotificationApiDataSource with InfraLogger implements NotificationRemoteDa
       }
       return send({
         'Authorization': 'Bearer $jwt',
-        'X-Zeon-Platform': _platform,
+        // The server answers 400 to platforms it does not know. Without the
+        // header it still returns everything that is not sent to one platform.
+        if (_platform != 'linux') 'X-Zeon-Platform': _platform,
         'X-Zeon-App-Version': _appVersion,
         'X-Zeon-Locale': _locale,
       });

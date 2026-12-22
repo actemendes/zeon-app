@@ -1242,6 +1242,7 @@
       "serviceNotRunning": "Layanan tidak berjalan",
       "missingPrivilege": "Izin hilang",
       "missingPrivilegeMsg": "Mode VPN memerlukan izin administrator. Harap mulai ulang aplikasi sebagai administrator atau ubah mode layanan.",
+      "missingPrivilegeLinuxMsg": "Inti ZEON tidak memiliki izin untuk membuat antarmuka VPN. Instal ulang paket zeon atau pilih mode layanan lain.",
       "invalidConfigOptions": "Opsi konfigurasi tidak valid",
       "invalidConfig": "Konfigurasi tidak valid"
     },
